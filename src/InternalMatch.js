@@ -5,6 +5,7 @@ import {
   pauseQuarterTimer,
   setDefaultTimerDuration,
 } from './quarterTimerState';
+import { stopTimerBuzzer } from './timerBuzzer';
 import './internal-match.css';
 
 const STORAGE_KEY = 'madfc-internal-match-v1';
@@ -433,6 +434,7 @@ export default function InternalMatch({ players, modeSwitcher = null }) {
   function resetMatch() {
     const confirmed = window.confirm('현재 기록이 삭제됩니다. 먼저 전체 경기 기록을 복사했는지 확인해 주세요. 새 경기를 시작할까요?');
     if (!confirmed) return;
+    stopTimerBuzzer();
     setMatch(createInitialInternalMatch());
     setCopyStatus('');
     setFallbackText('');
@@ -458,7 +460,7 @@ export default function InternalMatch({ players, modeSwitcher = null }) {
               {hasExcludedQuarters ? <span className="score-basis"> · 승부 스코어: {getScoreBasis(match.quarters)}</span> : null}
             </p>
           </div>
-          <QuarterTimer timer={match.timer} quarterIndex={match.currentQuarter} onChange={updateTimer} />
+          <QuarterTimer timer={match.timer} quarterIndex={match.currentQuarter} onChange={updateTimer} timerKey="internal" />
         </div>
       </header>
 

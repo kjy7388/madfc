@@ -11,6 +11,7 @@ import {
   rotationBasisLabel,
   ROTATION_STATUS,
 } from './externalRotation';
+import { stopTimerBuzzer } from './timerBuzzer';
 import './external-match.css';
 
 export const EXTERNAL_STORAGE_KEY = 'madfc-external-match-v1';
@@ -576,6 +577,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
 
   function resetMatch() {
     if (!window.confirm('현재 상대전 기록이 삭제됩니다. 기록을 복사했는지 확인한 뒤 새 경기를 시작할까요?')) return;
+    stopTimerBuzzer();
     setMatch(createInitialExternalMatch());
     setEventDraft(null);
     setCopyStatus('');
@@ -599,7 +601,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
             </div>
             <p>현재 {match.currentQuarter + 1}Q · {activeScore.mad} : {activeScore.opponent}</p>
           </div>
-          <QuarterTimer timer={match.timer} quarterIndex={match.currentQuarter} onChange={updateTimer} />
+          <QuarterTimer timer={match.timer} quarterIndex={match.currentQuarter} onChange={updateTimer} timerKey="external" />
         </div>
       </header>
 

@@ -25,6 +25,41 @@
   text-align: center;
 }
 
+.quarter-timer .quarter-timer-sound-toggle {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-color: rgba(96, 165, 250, 0.42);
+  border-radius: 50%;
+  background: rgba(17, 27, 46, 0.9);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.quarter-timer-sound-toggle svg {
+  width: 19px;
+  height: 19px;
+  fill: #93c5fd;
+  stroke: #93c5fd;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.quarter-timer-sound-toggle.is-off {
+  border-color: #475569;
+  opacity: 0.72;
+}
+
+.quarter-timer-sound-toggle.is-off svg { fill: #94a3b8; stroke: #94a3b8; }
+
 .quarter-timer-label {
   margin: 0;
   color: #93c5fd;
@@ -49,7 +84,7 @@
 .quarter-timer-ended {
   position: absolute;
   top: 3px;
-  right: 2px;
+  right: 40px;
   color: #fca5a5;
   font-size: 0.62rem;
   font-weight: 900;
@@ -129,6 +164,7 @@
 }
 
 .quarter-timer-settings-actions {
+  flex-wrap: wrap;
   margin-top: 8px;
 }
 
@@ -243,6 +279,14 @@
 
   .quarter-timer {
     padding-left: 8px;
+  }
+
+  .quarter-timer .quarter-timer-sound-toggle {
+    top: -4px;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
   }
 
   .quarter-timer-display {

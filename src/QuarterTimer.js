@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   formatTimer,
   getTimerRemaining,
@@ -8,6 +8,14 @@ import {
   startQuarterTimer,
   stopExpiredQuarterTimer,
 } from './quarterTimerState';
+import {
+  claimTimerEnd,
+  isTimerSoundEnabled,
+  playTimerBuzzer,
+  prepareTimerBuzzer,
+  setTimerSoundEnabled,
+  stopTimerBuzzer,
+} from './timerBuzzer';
 import './quarter-timer.css';
 
 const sanitizeTimeDraft = (value) =>
@@ -93,7 +101,7 @@ export function TimerDurationInput({ durationSeconds, onChange, className = '', 
   );
 }
 
-function TimerSettings({ quarter, onSave, onClose }) {
+function TimerSettings({ quarter, onSave, onClose, onPreview }) {
   const [minutes, setMinutes] = useState(String(Math.floor(quarter.remainingSeconds / 60)));
   const [seconds, setSeconds] = useState(String(quarter.remainingSeconds % 60));
   const save = () => {
@@ -125,17 +133,26 @@ function TimerSettings({ quarter, onSave, onClose }) {
         <button type="button" onClick={() => setMinutes((value) => Math.max(0, Number(value) - 1))}>-1분</button>
         <button type="button" onClick={() => setMinutes((value) => Math.min(99, Number(value) + 1))}>+1분</button>
         <button type="button" className="is-primary" onClick={save}>적용</button>
+        <button type="button" onClick={onPreview}>미리 듣기</button>
         <button type="button" onClick={onClose}>취소</button>
       </div>
     </div>
   );
 }
 
-export default function QuarterTimer({ timer, quarterIndex, onChange }) {
+export default function QuarterTimer({ timer, quarterIndex, onChange, timerKey = 'scoreboard' }) {
   const [now, setNow] = useState(Date.now());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(isTimerSoundEnabled);
   const quarter = timer.quarters[quarterIndex];
   const remaining = getTimerRemaining(quarter, now);
+  const runKey = quarter?.endAt ? `${timerKey}:${quarterIndex}:${quarter.endAt}` : null;
+  const viewedQuarter = useRef(quarterIndex);
+  const suppressedExpiredRun = useRef(quarter?.running && remaining <= 0 ? runKey : null);
+  if (viewedQuarter.current !== quarterIndex) {
+    viewedQuarter.current = quarterIndex;
+    suppressedExpiredRun.current = quarter?.running && remaining <= 0 ? runKey : null;
+  }
 
   useEffect(() => {
     if (!quarter?.running) return undefined;
@@ -145,14 +162,20 @@ export default function QuarterTimer({ timer, quarterIndex, onChange }) {
 
   useEffect(() => {
     if (quarter?.running && remaining <= 0) {
+      if (runKey !== suppressedExpiredRun.current && claimTimerEnd(runKey) && soundEnabled) {
+        playTimerBuzzer();
+      }
       onChange((current) => stopExpiredQuarterTimer(current, quarterIndex));
     }
-  }, [onChange, quarter?.running, quarterIndex, remaining]);
+  }, [onChange, quarter?.running, quarterIndex, remaining, runKey, soundEnabled]);
 
   useEffect(() => {
+    stopTimerBuzzer();
     setSettingsOpen(false);
     setNow(Date.now());
   }, [quarterIndex]);
+
+  useEffect(() => () => stopTimerBuzzer(), []);
 
   const urgency = remaining === 0
     ? 'is-ended'
@@ -165,6 +188,7 @@ export default function QuarterTimer({ timer, quarterIndex, onChange }) {
   const toggleTimer = () => {
     const actionTime = Date.now();
     setNow(actionTime);
+    if (!quarter.running) prepareTimerBuzzer();
     onChange((current) =>
       quarter.running
         ? pauseQuarterTimer(current, quarterIndex, actionTime)
@@ -173,12 +197,14 @@ export default function QuarterTimer({ timer, quarterIndex, onChange }) {
   };
 
   const resetTimer = () => {
+    stopTimerBuzzer();
     const actionTime = Date.now();
     setNow(actionTime);
     onChange((current) => resetQuarterTimer(current, quarterIndex, actionTime));
   };
 
   const saveDuration = (seconds) => {
+    stopTimerBuzzer();
     const actionTime = Date.now();
     setNow(actionTime);
     onChange((current) =>
@@ -186,8 +212,33 @@ export default function QuarterTimer({ timer, quarterIndex, onChange }) {
     );
   };
 
+  const toggleSound = () => {
+    const enabled = !soundEnabled;
+    setSoundEnabled(enabled);
+    setTimerSoundEnabled(enabled);
+    if (enabled) prepareTimerBuzzer();
+    else stopTimerBuzzer();
+  };
+
+  const previewSound = () => {
+    prepareTimerBuzzer().then(() => playTimerBuzzer());
+  };
+
   return (
     <section className="quarter-timer" aria-label={`${quarterIndex + 1}쿼터 타이머`}>
+      <button
+        type="button"
+        className={`quarter-timer-sound-toggle ${soundEnabled ? 'is-on' : 'is-off'}`}
+        onClick={toggleSound}
+        aria-label={`타이머 알림음 ${soundEnabled ? '끄기' : '켜기'}`}
+        aria-pressed={soundEnabled}
+        title={`알림음 ${soundEnabled ? 'ON' : 'OFF'}`}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" />
+          {soundEnabled ? <path d="M16 8c1.3 1 2 2.3 2 4s-.7 3-2 4M18.5 5.5c2 1.7 3 3.8 3 6.5s-1 4.8-3 6.5" /> : <path d="m16 9 5 6m0-6-5 6" />}
+        </svg>
+      </button>
       <p className="quarter-timer-label">{quarterIndex + 1}Q 남은 시간</p>
       <strong className={`quarter-timer-display ${urgency}`.trim()} aria-live="polite">{formatTimer(remaining)}</strong>
       {remaining === 0 && <span className="quarter-timer-ended">종료</span>}
@@ -207,6 +258,7 @@ export default function QuarterTimer({ timer, quarterIndex, onChange }) {
         <TimerSettings
           quarter={{ ...quarter, remainingSeconds: remaining }}
           onSave={saveDuration}
+          onPreview={previewSound}
           onClose={() => setSettingsOpen(false)}
         />
       )}

@@ -2,6 +2,25 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import QuarterTimer, { TimerDurationInput } from './QuarterTimer';
 import { normalizeMatchTimer } from './quarterTimerState';
+import * as timerBuzzer from './timerBuzzer';
+
+jest.mock('./timerBuzzer', () => {
+  let enabled = true;
+  const claimed = new Set();
+  return {
+    claimTimerEnd: jest.fn((key) => {
+      if (!key || claimed.has(key)) return false;
+      claimed.add(key);
+      return true;
+    }),
+    isTimerSoundEnabled: jest.fn(() => enabled),
+    playTimerBuzzer: jest.fn(() => Promise.resolve(true)),
+    prepareTimerBuzzer: jest.fn(() => Promise.resolve(true)),
+    setTimerSoundEnabled: jest.fn((value) => { enabled = value; }),
+    stopTimerBuzzer: jest.fn(),
+    __resetMock: () => { enabled = true; claimed.clear(); },
+  };
+});
 
 function TimerHarness({ initialTimer }) {
   const [timer, setTimer] = useState(initialTimer);
@@ -33,6 +52,17 @@ describe('QuarterTimer rendering', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
+    timerBuzzer.__resetMock();
+    jest.clearAllMocks();
+    const claimed = new Set();
+    timerBuzzer.isTimerSoundEnabled.mockReturnValue(true);
+    timerBuzzer.claimTimerEnd.mockImplementation((key) => {
+      if (!key || claimed.has(key)) return false;
+      claimed.add(key);
+      return true;
+    });
+    timerBuzzer.prepareTimerBuzzer.mockResolvedValue(true);
+    timerBuzzer.playTimerBuzzer.mockResolvedValue(true);
     now = 1000;
     dateNow = jest.spyOn(Date, 'now').mockImplementation(() => now);
   });
@@ -135,5 +165,61 @@ describe('QuarterTimer rendering', () => {
 
     expect(screen.getByText('00:00')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '시작' })).toBeDisabled();
+  });
+
+  test('plays the buzzer once when a running timer naturally expires', () => {
+    render(<TimerHarness initialTimer={pausedTimer(1)} />);
+    fireEvent.click(screen.getByRole('button', { name: '시작' }));
+    expect(timerBuzzer.prepareTimerBuzzer).toHaveBeenCalledTimes(1);
+
+    now += 1000;
+    act(() => jest.advanceTimersByTime(1000));
+    expect(screen.getByText('종료')).toBeInTheDocument();
+    expect(timerBuzzer.playTimerBuzzer).toHaveBeenCalledTimes(1);
+
+    act(() => jest.advanceTimersByTime(2000));
+    expect(timerBuzzer.playTimerBuzzer).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not play for an already expired timer restored on mount', () => {
+    const timer = normalizeMatchTimer(null, 1, 0);
+    timer.quarters[0] = { ...timer.quarters[0], remainingSeconds: 1, running: true, endAt: 500 };
+    render(<TimerHarness initialTimer={timer} />);
+
+    expect(screen.getByText('00:00')).toBeInTheDocument();
+    expect(timerBuzzer.playTimerBuzzer).not.toHaveBeenCalled();
+  });
+
+  test('persists the shared sound setting and suppresses automatic playback when off', () => {
+    render(<TimerHarness initialTimer={pausedTimer(1)} />);
+    fireEvent.click(screen.getByRole('button', { name: '타이머 알림음 끄기' }));
+    expect(timerBuzzer.setTimerSoundEnabled).toHaveBeenCalledWith(false);
+    expect(screen.getByRole('button', { name: '타이머 알림음 켜기' })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: '시작' }));
+    now += 1000;
+    act(() => jest.advanceTimersByTime(1000));
+    expect(timerBuzzer.playTimerBuzzer).not.toHaveBeenCalled();
+  });
+
+  test('allows preview while sound is off without changing the setting', async () => {
+    render(<TimerHarness initialTimer={pausedTimer(10)} />);
+    fireEvent.click(screen.getByRole('button', { name: '타이머 알림음 끄기' }));
+    fireEvent.click(screen.getByRole('button', { name: '시간 설정' }));
+    fireEvent.click(screen.getByRole('button', { name: '미리 듣기' }));
+    await act(async () => Promise.resolve());
+
+    expect(timerBuzzer.playTimerBuzzer).toHaveBeenCalledTimes(1);
+    expect(timerBuzzer.setTimerSoundEnabled).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '타이머 알림음 켜기' })).toBeInTheDocument();
+  });
+
+  test('stops active sound on reset and component exit', () => {
+    const { unmount } = render(<TimerHarness initialTimer={pausedTimer(10)} />);
+    fireEvent.click(screen.getByRole('button', { name: '초기화' }));
+    expect(timerBuzzer.stopTimerBuzzer).toHaveBeenCalled();
+    const callsBeforeUnmount = timerBuzzer.stopTimerBuzzer.mock.calls.length;
+    unmount();
+    expect(timerBuzzer.stopTimerBuzzer.mock.calls.length).toBeGreaterThan(callsBeforeUnmount);
   });
 });

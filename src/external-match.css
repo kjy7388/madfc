@@ -184,6 +184,217 @@
   text-align: right;
 }
 
+.external-workspace-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(12, 19, 32, 0.9);
+}
+
+.external-workspace-tabs button {
+  min-height: 42px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 950;
+}
+
+.external-workspace-tabs button.active {
+  background: var(--blue);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(63, 134, 255, 0.22);
+}
+
+.rotation-dashboard {
+  min-width: 0;
+  padding: 12px;
+}
+
+.rotation-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+
+.rotation-head span {
+  color: var(--blue);
+  font-size: 0.62rem;
+  font-weight: 950;
+  letter-spacing: 0.1em;
+}
+
+.rotation-head h2 {
+  margin: 2px 0 0;
+  font-size: 1rem;
+}
+
+.rotation-head > strong {
+  color: #9db9e9;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.rotation-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.rotation-summary p {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  margin: 0;
+  border: 1px solid rgba(63, 134, 255, 0.2);
+  border-radius: 8px;
+  background: #111b2d;
+}
+
+.rotation-summary span { color: var(--muted); font-size: 0.68rem; }
+.rotation-summary b { color: #fff; font-size: 0.86rem; }
+
+.rotation-table-wrap {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.rotation-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rotation-table th,
+.rotation-table td {
+  box-sizing: border-box;
+  height: 38px;
+  padding: 3px 2px;
+  border-right: 1px solid rgba(43, 54, 80, 0.55);
+  border-bottom: 1px solid rgba(43, 54, 80, 0.55);
+  text-align: center;
+}
+
+.rotation-table th {
+  height: 34px;
+  background: #111827;
+  color: #8f9bad;
+  font-size: 0.6rem;
+  line-height: 1.15;
+}
+
+.rotation-table th:first-child { width: 104px; text-align: left; padding-left: 8px; }
+.rotation-table th:nth-child(n+2):nth-child(-n+7) { width: 45px; }
+.rotation-table td:first-child { padding-left: 8px; overflow: hidden; text-align: left; white-space: nowrap; }
+.rotation-table td:first-child b { overflow: hidden; text-overflow: ellipsis; }
+.rotation-table td:first-child small,
+.rotation-mobile-list small {
+  margin-left: 4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(63, 134, 255, 0.15);
+  color: #9fc0ff;
+  font-size: 0.52rem;
+}
+
+.rotation-table .current {
+  background: rgba(63, 134, 255, 0.08);
+  box-shadow: inset 1px 0 rgba(63, 134, 255, 0.45), inset -1px 0 rgba(63, 134, 255, 0.45);
+}
+
+.rotation-table .rest-alert { color: #ff6b78; font-weight: 950; }
+.rotation-table .caution-alert { color: #ffad5c; font-weight: 950; }
+.rotation-table .play-alert { color: #6ca1ff; font-weight: 950; }
+.rotation-table .gk-zero { color: #e6c35c; }
+
+.rotation-status {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 27px;
+  height: 27px;
+  border: 1px solid #303a4d;
+  border-radius: 6px;
+  background: #141c2b;
+  color: #778296;
+  font-size: 0.59rem;
+  font-style: normal;
+  font-weight: 950;
+}
+
+.rotation-status.field { border-color: #397ce0; background: #286ddd; color: #fff; }
+.rotation-status.goalkeeper { border-color: #d6af36; background: #8a6b13; color: #fff3bd; }
+.rotation-status.rest { background: #30394a; color: #c3cad5; }
+.rotation-status.planned { border-style: dashed; border-color: #65a5ff; background: rgba(63, 134, 255, 0.1); color: #9fc0ff; }
+.rotation-status.current { box-shadow: 0 0 0 2px rgba(223, 231, 245, 0.75); }
+
+.rotation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 9px;
+}
+
+.rotation-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.rotation-legend .rotation-status { width: 22px; height: 22px; font-size: 0.52rem; }
+
+.rotation-recommendations {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border: 1px solid rgba(43, 54, 80, 0.8);
+  border-radius: 9px;
+  background: rgba(13, 21, 37, 0.65);
+}
+
+.rotation-recommendations h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #9db9e9;
+  font-size: 0.68rem;
+}
+
+.rotation-recommendations p {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.66rem;
+  line-height: 1.35;
+}
+
+.rotation-recommendations p b { flex: 0 0 auto; }
+.rotation-recommendations p span { color: #7f8a9d; }
+.rotation-recommendations .rest b { color: #ff6b78; }
+.rotation-recommendations .caution b { color: #ffad5c; }
+.rotation-recommendations .play b { color: #6ca1ff; }
+.rotation-recommendations .goalkeeper b { color: #e6c35c; }
+.rotation-mobile-list { display: none; }
+
 .external-start {
   width: 100%;
 }
@@ -487,6 +698,12 @@
   .external-goal-actions { padding: 7px; }
   .external-goal-actions button { min-height: 48px; }
   .external-event-list { max-height: 360px; }
+  .rotation-dashboard { padding: 9px; }
+  .rotation-table { font-size: 0.64rem; }
+  .rotation-table th:first-child { width: 92px; }
+  .rotation-table th:nth-child(n+2):nth-child(-n+7) { width: 40px; }
+  .rotation-table th, .rotation-table td { height: 34px; padding-inline: 1px; }
+  .rotation-status { width: 24px; height: 24px; }
 }
 
 @media (max-width: 900px) {
@@ -512,6 +729,24 @@
   .external-result-info { flex-wrap: wrap; }
   .external-event-overlay { align-items: end; padding: 10px; }
   .external-event-modal { border-radius: 16px 16px 12px 12px; }
+  .external-workspace-tabs button { min-height: 40px; }
+  .rotation-head { align-items: start; }
+  .rotation-head > strong { white-space: normal; text-align: right; }
+  .rotation-summary { gap: 4px; }
+  .rotation-summary p { display: grid; gap: 1px; min-height: 42px; text-align: center; }
+  .rotation-table-wrap { display: none; }
+  .rotation-mobile-list { display: grid; gap: 7px; }
+  .rotation-mobile-list article { padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: #111827; }
+  .rotation-mobile-list article > header { display: flex; justify-content: space-between; gap: 8px; }
+  .rotation-mobile-list article > header b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rotation-mobile-list article > header span { color: #9db9e9; font-size: 0.66rem; white-space: nowrap; }
+  .rotation-mobile-list article > p { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 7px 0; }
+  .rotation-mobile-list article > p span { padding: 5px 2px; border-radius: 6px; background: #182133; color: var(--muted); font-size: 0.6rem; text-align: center; }
+  .rotation-mobile-list article > p b { color: #fff; }
+  .rotation-mobile-list article > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .rotation-mobile-list article label { display: grid; place-items: center; gap: 3px; }
+  .rotation-mobile-list article label em { color: #778296; font-size: 0.55rem; font-style: normal; }
+  .rotation-recommendations { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 430px) {

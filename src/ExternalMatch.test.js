@@ -132,3 +132,59 @@ test('saves external match separately without touching internal match storage', 
   await waitFor(() => expect(window.localStorage.getItem(EXTERNAL_STORAGE_KEY)).toContain('"opponent":"테스트 FC"'));
   expect(window.localStorage.getItem('madfc-internal-match-v1')).toBe('{"preserved":true}');
 });
+
+test('shows live rotation totals and preserves records across workspace tabs', () => {
+  configureAndStart();
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+  fireEvent.change(screen.getByLabelText('골키퍼'), { target: { value: 'p1' } });
+
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+  const dashboard = screen.getByLabelText('선수 로테이션 현황');
+  const jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
+  expect(within(jangRow).getAllByRole('cell')[2]).toHaveTextContent('0');
+  expect(within(jangRow).getAllByRole('cell')[3]).toHaveTextContent('1');
+  expect(within(jangRow).getByLabelText('골키퍼 출전')).toHaveTextContent('GK');
+  expect(screen.getByText('현재 1Q 진행 중 · 1Q 포함')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
+  expect(within(getLineupRow('김장엽')).getByRole('checkbox')).toBeChecked();
+  expect(screen.getByLabelText('골키퍼')).toHaveValue('p1');
+});
+
+test('recalculates rotation after advancing and editing a completed quarter', () => {
+  configureAndStart();
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+  let dashboard = screen.getByLabelText('선수 로테이션 현황');
+  let jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
+  expect(within(jangRow).getAllByRole('cell')[6]).toHaveTextContent('1');
+
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
+  fireEvent.click(screen.getByRole('button', { name: /1Q/ }));
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+
+  dashboard = screen.getByLabelText('선수 로테이션 현황');
+  jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('0');
+  expect(screen.getByText('현재 2Q 진행 중 · 2Q 포함')).toBeInTheDocument();
+});
+
+test('marks a preselected future lineup as planned without increasing appearances', () => {
+  configureAndStart();
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: /3Q/ }));
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+
+  const dashboard = screen.getByLabelText('선수 로테이션 현황');
+  const jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
+  expect(within(jangRow).getByLabelText('출전 예정')).toHaveTextContent('P');
+  expect(screen.getByText('현재 1Q 진행 중 · 1Q 포함')).toBeInTheDocument();
+});

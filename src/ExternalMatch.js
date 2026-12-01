@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QuarterTimer, { TimerDurationInput } from './QuarterTimer';
 import {
   normalizeMatchTimer,
@@ -102,7 +102,21 @@ function guestAttendanceValue(status) {
 }
 
 function sortPlayersByName(players) {
-  return [...players].sort((a, b) => a.name.localeCompare(b.name, 'ko-KR'));
+  return [...players].sort((a, b) => {
+    const nameOrder = a.name.localeCompare(b.name, 'ko-KR');
+    return nameOrder || String(a.id).localeCompare(String(b.id), 'ko-KR');
+  });
+}
+
+function compareScoreboardPlayers(a, b) {
+  const guestOrder = Number(isGuestPlayer(a)) - Number(isGuestPlayer(b));
+  if (guestOrder) return guestOrder;
+  const nameOrder = (a?.name || '').localeCompare(b?.name || '', 'ko-KR');
+  return nameOrder || String(a?.id || '').localeCompare(String(b?.id || ''), 'ko-KR');
+}
+
+function sortScoreboardPlayers(players) {
+  return [...players].sort(compareScoreboardPlayers);
 }
 
 function initializeQuarter(quarter, playerIds, previousQuarter = null) {
@@ -255,15 +269,18 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
   const [copyStatus, setCopyStatus] = useState('');
   const [fallbackText, setFallbackText] = useState('');
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('record');
+  const [rotationScope, setRotationScope] = useState('completed');
+  const quarterAdvanceLock = useRef(false);
   const allPlayers = useMemo(() => [...players, ...match.temporaryPlayers], [players, match.temporaryPlayers]);
-  const rotationPlayers = useMemo(() => [
-    ...sortPlayersByName(allPlayers.filter((player) => !isGuestPlayer(player))),
-    ...sortPlayersByName(allPlayers.filter(isGuestPlayer)),
-  ], [allPlayers]);
+  const rotationPlayers = useMemo(() => sortScoreboardPlayers(allPlayers), [allPlayers]);
   const playerMap = useMemo(() => Object.fromEntries(allPlayers.map((player) => [player.id, player])), [allPlayers]);
   const attendingIds = allPlayers.filter((player) => isAttending(match.attendance[player.id])).map((player) => player.id);
   const activeQuarter = match.quarters[match.currentQuarter];
-  const activePlayerIds = [...new Set([...Object.keys(activeQuarter?.lineup || {}), ...attendingIds])];
+  const activePlayerIds = [...new Set([...Object.keys(activeQuarter?.lineup || {}), ...attendingIds])]
+    .sort((firstId, secondId) => compareScoreboardPlayers(
+      playerMap[firstId] || { id: firstId, name: firstId, guest: true },
+      playerMap[secondId] || { id: secondId, name: secondId, guest: true }
+    ));
   const totals = getExternalTotals(match);
   const activeScore = getExternalQuarterScore(match, activeQuarter?.number || 1);
   const playerTotals = getExternalPlayerTotals(match, playerMap);
@@ -273,6 +290,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
     attendance: match.attendance,
     quarters: match.quarters,
     progress: rotationProgress,
+    includeCurrent: rotationScope === 'current',
   });
 
   useEffect(() => {
@@ -349,37 +367,74 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
         rotationProgress: { completedThrough: -1, activeQuarter: 0 },
       };
     });
+    setRotationScope('completed');
+    setActiveWorkspaceTab('record');
   }
 
-  function selectQuarter(index) {
+  function viewQuarter(index) {
     setMatch((current) => {
+      if (index < 0 || index >= current.quarterCount) return current;
       const currentAttendees = allPlayers.filter((player) => isAttending(current.attendance[player.id])).map((player) => player.id);
       const quarters = [...current.quarters];
       quarters[index] = initializeQuarter(quarters[index], currentAttendees, index > 0 ? quarters[index - 1] : null);
       let timer = normalizeMatchTimer(current.timer, current.quarterCount);
       timer = pauseQuarterTimer(timer, current.currentQuarter);
       timer = pauseQuarterTimer(timer, index);
-      const progress = normalizeRotationProgress(current);
-      const advancesOneQuarter = progress.activeQuarter !== null && index === progress.activeQuarter + 1;
-      const rotationProgress = advancesOneQuarter
-        ? { completedThrough: progress.activeQuarter, activeQuarter: index }
-        : progress;
-      return { ...current, currentQuarter: index, quarters, timer, rotationProgress };
+      return { ...current, currentQuarter: index, quarters, timer };
     });
   }
 
-  function finishMatch() {
+  function advanceQuarter() {
+    if (quarterAdvanceLock.current) return;
+    const progress = normalizeRotationProgress(match);
+    if (!Number.isInteger(progress.activeQuarter)) return;
+
+    if (match.currentQuarter !== progress.activeQuarter) {
+      if (match.currentQuarter < progress.activeQuarter) {
+        viewQuarter(Math.min(match.currentQuarter + 1, progress.activeQuarter));
+      } else {
+        window.alert(`실제 경기 진행 위치는 ${progress.activeQuarter + 1}Q입니다. 현재 진행 쿼터로 돌아갑니다.`);
+        viewQuarter(progress.activeQuarter);
+      }
+      return;
+    }
+
+    const nextQuarter = progress.activeQuarter + 1;
+    if (nextQuarter >= match.quarterCount) return;
+    if (
+      activeWorkspaceTab === 'rotation' &&
+      !window.confirm(`현재 ${progress.activeQuarter + 1}Q 출전 선수를 구성 중입니다. ${progress.activeQuarter + 1}Q를 완료하고 ${nextQuarter + 1}Q로 이동하시겠습니까?`)
+    ) return;
+
+    quarterAdvanceLock.current = true;
     setMatch((current) => {
-      const progress = normalizeRotationProgress(current);
+      const currentProgress = normalizeRotationProgress(current);
+      if (
+        current.currentQuarter !== currentProgress.activeQuarter ||
+        currentProgress.activeQuarter !== progress.activeQuarter
+      ) return current;
+
+      const attendees = allPlayers.filter((player) => isAttending(current.attendance[player.id])).map((player) => player.id);
+      const quarters = [...current.quarters];
+      quarters[nextQuarter] = initializeQuarter(quarters[nextQuarter], attendees, quarters[currentProgress.activeQuarter]);
+      let timer = normalizeMatchTimer(current.timer, current.quarterCount);
+      timer = pauseQuarterTimer(timer, currentProgress.activeQuarter);
+      timer = pauseQuarterTimer(timer, nextQuarter);
       return {
         ...current,
-        phase: 'finished',
-        rotationProgress: {
-          completedThrough: Math.max(progress.completedThrough, progress.activeQuarter ?? -1),
-          activeQuarter: null,
-        },
+        currentQuarter: nextQuarter,
+        quarters,
+        timer,
+        rotationProgress: { completedThrough: currentProgress.activeQuarter, activeQuarter: nextQuarter },
       };
     });
+    setRotationScope('completed');
+    setActiveWorkspaceTab('rotation');
+    window.setTimeout(() => { quarterAdvanceLock.current = false; }, 350);
+  }
+
+  function finishMatch() {
+    setMatch((current) => ({ ...current, phase: 'finished' }));
     setActiveWorkspaceTab('record');
   }
 
@@ -403,6 +458,43 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
       const quarters = [...current.quarters];
       const quarter = quarters[current.currentQuarter];
       quarters[current.currentQuarter] = { ...quarter, goalkeeperId: playerId || null };
+      return { ...current, quarters };
+    });
+  }
+
+  function changeRotationStatus(playerId, status) {
+    const progress = normalizeRotationProgress(match);
+    if (!Number.isInteger(progress.activeQuarter)) return;
+    const quarterNumber = progress.activeQuarter + 1;
+    const hasPlayerEvent = match.events.some((event) =>
+      event.quarter === quarterNumber && (event.scorerId === playerId || event.assistId === playerId)
+    );
+    if (
+      status === ROTATION_STATUS.REST && hasPlayerEvent &&
+      !window.confirm('이 선수의 득점 또는 도움 기록이 있습니다. 경기 이벤트는 유지한 채 출전 명단에서 제외하시겠습니까?')
+    ) return;
+
+    setMatch((current) => {
+      const currentProgress = normalizeRotationProgress(current);
+      if (!Number.isInteger(currentProgress.activeQuarter)) return current;
+      const index = currentProgress.activeQuarter;
+      const quarters = [...current.quarters];
+      const quarter = quarters[index];
+      const lineup = { ...(quarter.lineup || {}) };
+      let goalkeeperId = quarter.goalkeeperId;
+
+      if (status === ROTATION_STATUS.FIELD) {
+        lineup[playerId] = true;
+        if (goalkeeperId === playerId) goalkeeperId = null;
+      } else if (status === ROTATION_STATUS.GOALKEEPER) {
+        lineup[playerId] = true;
+        goalkeeperId = playerId;
+      } else {
+        lineup[playerId] = false;
+        if (goalkeeperId === playerId) goalkeeperId = null;
+      }
+
+      quarters[index] = { ...quarter, lineup, goalkeeperId, lineupRecorded: true };
       return { ...current, quarters };
     });
   }
@@ -489,6 +581,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
     setCopyStatus('');
     setFallbackText('');
     setActiveWorkspaceTab('record');
+    setRotationScope('completed');
   }
 
   const activeEvents = eventsForQuarter(match, activeQuarter?.number || 1);
@@ -537,12 +630,12 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
             <div className="quarter-tabs" role="tablist" aria-label="쿼터 선택">
               {match.quarters.map((quarter, index) => {
                 const score = getExternalQuarterScore(match, quarter.number);
-                return <button type="button" className={index === match.currentQuarter ? 'active' : ''} onClick={() => selectQuarter(index)} key={quarter.number}><b>{quarter.number}Q</b><small>{score.mad}:{score.opponent}</small></button>;
+                return <button type="button" className={index === match.currentQuarter ? 'active' : ''} onClick={() => viewQuarter(index)} key={quarter.number}><b>{quarter.number}Q</b><small>{score.mad}:{score.opponent}</small></button>;
               })}
             </div>
             <div className="quarter-actions external-quarter-actions">
-              {match.currentQuarter > 0 ? <button className="internal-secondary" type="button" onClick={() => selectQuarter(match.currentQuarter - 1)}>이전 Q</button> : null}
-              {match.currentQuarter < match.quarterCount - 1 ? <button className="internal-primary" type="button" onClick={() => selectQuarter(match.currentQuarter + 1)}>다음 Q</button> : null}
+              {match.currentQuarter > 0 ? <button className="internal-secondary" type="button" onClick={() => viewQuarter(match.currentQuarter - 1)}>이전 Q</button> : null}
+              {match.currentQuarter < match.quarterCount - 1 ? <button className="internal-primary" type="button" onClick={advanceQuarter}>다음 Q</button> : null}
               <button className="internal-secondary" type="button" onClick={finishMatch}>결과 보기</button>
             </div>
           </section>
@@ -611,6 +704,11 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
               progress={rotationProgress}
               currentQuarter={match.currentQuarter}
               quarterCount={match.quarterCount}
+              includeCurrent={rotationScope === 'current'}
+              onScopeChange={(includeCurrent) => setRotationScope(includeCurrent ? 'current' : 'completed')}
+              onStatusChange={changeRotationStatus}
+              playerMap={playerMap}
+              quarters={match.quarters}
             />
           )}
 
@@ -640,7 +738,9 @@ const ROTATION_CELL = {
   [ROTATION_STATUS.FIELD]: { text: 'F', label: '필드 출전' },
   [ROTATION_STATUS.GOALKEEPER]: { text: 'GK', label: '골키퍼 출전' },
   [ROTATION_STATUS.REST]: { text: '-', label: '휴식' },
-  [ROTATION_STATUS.PLANNED]: { text: 'P', label: '출전 예정' },
+  [ROTATION_STATUS.PLANNED]: { text: 'F', label: '필드 출전 예정' },
+  [ROTATION_STATUS.PLANNED_GOALKEEPER]: { text: 'GK', label: '골키퍼 출전 예정' },
+  [ROTATION_STATUS.PLANNED_REST]: { text: '-', label: '휴식 예정' },
   [ROTATION_STATUS.UPCOMING]: { text: '·', label: '미진행' },
 };
 
@@ -649,8 +749,30 @@ function RotationStatusCell({ status, current = false }) {
   return <span className={`rotation-status ${status} ${current ? 'current' : ''}`.trim()} title={cell.label} aria-label={cell.label}>{cell.text}</span>;
 }
 
-function RotationDashboard({ rotation, progress, currentQuarter, quarterCount }) {
+function RotationStatusEditor({ player, status, onChange }) {
+  const [open, setOpen] = useState(false);
+  const cell = ROTATION_CELL[status];
+  return (
+    <div className="rotation-status-editor">
+      <button type="button" className={`rotation-status ${status} current`} aria-label={`${player.name} 현재 쿼터 출전 상태 변경`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{cell.text}</button>
+      {open ? (
+        <div className="rotation-status-menu" role="menu" aria-label={`${player.name} 출전 상태`}>
+          <button type="button" onClick={() => { onChange(ROTATION_STATUS.FIELD); setOpen(false); }}>필드 출전</button>
+          <button type="button" onClick={() => { onChange(ROTATION_STATUS.GOALKEEPER); setOpen(false); }}>GK 출전</button>
+          <button type="button" onClick={() => { onChange(ROTATION_STATUS.REST); setOpen(false); }}>휴식</button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, includeCurrent, onScopeChange, onStatusChange, playerMap, quarters }) {
   const quarterIndexes = Array.from({ length: quarterCount }, (_, index) => index);
+  const activeIndex = progress.activeQuarter;
+  const activeLineup = Number.isInteger(activeIndex) ? quarters[activeIndex]?.lineup || {} : {};
+  const plannedCount = Object.values(activeLineup).filter(Boolean).length;
+  const plannedGoalkeeper = Number.isInteger(activeIndex) ? playerMap[quarters[activeIndex]?.goalkeeperId]?.name : null;
+  const isViewingActualQuarter = currentQuarter === activeIndex;
   const recommendations = [
     rotation.recommendations.rest.length
       ? <p className="rest" key="rest"><b>휴식 권장</b>{rotation.recommendations.rest.map((row) => row.player.name).join(', ')} <span>(4Q 이상 연속 필드)</span></p>
@@ -670,7 +792,14 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount })
     <section className="internal-card rotation-dashboard" aria-label="선수 로테이션 현황">
       <header className="rotation-head">
         <div><span>ROTATION STATUS</span><h2>선수 로테이션 현황</h2></div>
-        <strong>{rotationBasisLabel(progress)}</strong>
+        <div className="rotation-scope-panel">
+          <div className="rotation-scope-toggle" aria-label="로테이션 집계 기준">
+            <button type="button" className={!includeCurrent ? 'active' : ''} aria-pressed={!includeCurrent} onClick={() => onScopeChange(false)}>이전 Q까지</button>
+            <button type="button" className={includeCurrent ? 'active' : ''} aria-pressed={includeCurrent} onClick={() => onScopeChange(true)} disabled={!Number.isInteger(activeIndex)}>현재 Q 포함</button>
+          </div>
+          <strong>{rotationBasisLabel(progress, includeCurrent)}</strong>
+          {!isViewingActualQuarter && Number.isInteger(activeIndex) ? <small>실제 진행 {activeIndex + 1}Q · 현재 {currentQuarter + 1}Q 조회 중</small> : null}
+        </div>
       </header>
 
       <div className="rotation-summary">
@@ -695,7 +824,7 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount })
                     <td>{row.consecutiveAppearances}</td>
                     <td className={row.consecutiveField >= 4 ? 'rest-alert' : row.consecutiveField === 3 ? 'caution-alert' : ''}>{row.consecutiveField}</td>
                     <td className={row.consecutiveRest >= 2 ? 'play-alert' : ''}>{row.consecutiveRest}</td>
-                    {row.history.map((status, index) => <td className={index === currentQuarter ? 'current' : ''} key={index}><RotationStatusCell status={status} current={index === currentQuarter} /></td>)}
+                    {row.history.map((status, index) => <td className={index === currentQuarter ? 'current' : ''} key={index}>{index === activeIndex ? <RotationStatusEditor player={row.player} status={status} onChange={(nextStatus) => onStatusChange(row.player.id, nextStatus)} /> : <RotationStatusCell status={status} current={index === currentQuarter} />}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -707,7 +836,7 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount })
               <article key={row.player.id}>
                 <header><b>{row.player.name}{isGuestPlayer(row.player) ? <small>용병</small> : null}</b><span>출전 {row.appearances} · 필드 {row.field} · GK {row.goalkeeper}</span></header>
                 <p><span>연속 출전 <b>{row.consecutiveAppearances}</b></span><span>연속 필드 <b>{row.consecutiveField}</b></span><span>연속 휴식 <b>{row.consecutiveRest}</b></span></p>
-                <div>{row.history.map((status, index) => <label key={index}><em>{index + 1}Q</em><RotationStatusCell status={status} current={index === currentQuarter} /></label>)}</div>
+                <div>{row.history.map((status, index) => <label key={index}><em>{index + 1}Q</em>{index === activeIndex ? <RotationStatusEditor player={row.player} status={status} onChange={(nextStatus) => onStatusChange(row.player.id, nextStatus)} /> : <RotationStatusCell status={status} current={index === currentQuarter} />}</label>)}</div>
               </article>
             ))}
           </div>
@@ -715,11 +844,12 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount })
       )}
 
       <div className="rotation-legend">
-        {[ROTATION_STATUS.FIELD, ROTATION_STATUS.GOALKEEPER, ROTATION_STATUS.REST, ROTATION_STATUS.PLANNED, ROTATION_STATUS.UPCOMING].map((status) => (
+        {[ROTATION_STATUS.FIELD, ROTATION_STATUS.GOALKEEPER, ROTATION_STATUS.REST, ROTATION_STATUS.PLANNED, ROTATION_STATUS.PLANNED_GOALKEEPER, ROTATION_STATUS.PLANNED_REST, ROTATION_STATUS.UPCOMING].map((status) => (
           <span key={status}><RotationStatusCell status={status} />{ROTATION_CELL[status].label}</span>
         ))}
       </div>
-      {recommendations.length ? <aside className="rotation-recommendations"><h3>현재 운영 참고</h3>{recommendations}</aside> : null}
+      {Number.isInteger(activeIndex) ? <div className="rotation-plan-note"><b>{activeIndex + 1}Q 출전 예정 {plannedCount}명 · GK {plannedGoalkeeper || '미지정'}</b><span>{activeIndex + 1}Q 셀을 터치하여 출전 선수 및 GK를 변경할 수 있습니다.</span></div> : null}
+      {recommendations.length ? <aside className="rotation-recommendations"><h3>현재 운영 참고 · {rotationBasisLabel(progress, includeCurrent)}</h3>{recommendations}</aside> : null}
     </section>
   );
 }

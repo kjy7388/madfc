@@ -3,6 +3,8 @@ export const ROTATION_STATUS = {
   GOALKEEPER: 'goalkeeper',
   REST: 'rest',
   PLANNED: 'planned',
+  PLANNED_GOALKEEPER: 'planned-goalkeeper',
+  PLANNED_REST: 'planned-rest',
   UPCOMING: 'upcoming',
 };
 
@@ -19,9 +21,6 @@ export function normalizeRotationProgress(match) {
   }
 
   if (match?.phase === 'setup') return { completedThrough: -1, activeQuarter: null };
-  if (match?.phase === 'finished') {
-    return { completedThrough: Math.min(maxIndex, Math.max(0, match.currentQuarter || 0)), activeQuarter: null };
-  }
   const activeQuarter = Math.min(maxIndex, Math.max(0, match?.currentQuarter || 0));
   return { completedThrough: activeQuarter - 1, activeQuarter };
 }
@@ -36,29 +35,49 @@ function countTrailing(statuses, predicate) {
 }
 
 function statusForQuarter(quarter, playerId, index, progress) {
-  const isActual = index <= progress.completedThrough || index === progress.activeQuarter;
   const selected = quarter?.lineup?.[playerId] === true;
-  if (!isActual) return selected ? ROTATION_STATUS.PLANNED : ROTATION_STATUS.UPCOMING;
-  if (!selected) return ROTATION_STATUS.REST;
+  if (index <= progress.completedThrough) {
+    if (!selected) return ROTATION_STATUS.REST;
+    return quarter.goalkeeperId === playerId
+      ? ROTATION_STATUS.GOALKEEPER
+      : ROTATION_STATUS.FIELD;
+  }
+  if (index === progress.activeQuarter) {
+    if (!selected) return ROTATION_STATUS.PLANNED_REST;
+    return quarter.goalkeeperId === playerId
+      ? ROTATION_STATUS.PLANNED_GOALKEEPER
+      : ROTATION_STATUS.PLANNED;
+  }
+  if (!selected) return ROTATION_STATUS.UPCOMING;
   return quarter.goalkeeperId === playerId
-    ? ROTATION_STATUS.GOALKEEPER
-    : ROTATION_STATUS.FIELD;
+    ? ROTATION_STATUS.PLANNED_GOALKEEPER
+    : ROTATION_STATUS.PLANNED;
 }
 
-export function buildExternalRotation({ players, attendance, quarters, progress }) {
+function actualStatus(status) {
+  if (status === ROTATION_STATUS.PLANNED) return ROTATION_STATUS.FIELD;
+  if (status === ROTATION_STATUS.PLANNED_GOALKEEPER) return ROTATION_STATUS.GOALKEEPER;
+  if (status === ROTATION_STATUS.PLANNED_REST) return ROTATION_STATUS.REST;
+  return status;
+}
+
+export function buildExternalRotation({ players, attendance, quarters, progress, includeCurrent = false }) {
   const attendingPlayers = players.filter((player) =>
     ['present', 'changed', 'late'].includes(attendance?.[player.id])
   );
   const normalizedProgress = progress || { completedThrough: -1, activeQuarter: null };
   const actualQuarterIndexes = quarters
     .map((_, index) => index)
-    .filter((index) => index <= normalizedProgress.completedThrough || index === normalizedProgress.activeQuarter);
+    .filter((index) =>
+      index <= normalizedProgress.completedThrough ||
+      (includeCurrent && index === normalizedProgress.activeQuarter)
+    );
 
   const rows = attendingPlayers.map((player) => {
     const history = quarters.map((quarter, index) =>
       statusForQuarter(quarter, player.id, index, normalizedProgress)
     );
-    const actualHistory = actualQuarterIndexes.map((index) => history[index]);
+    const actualHistory = actualQuarterIndexes.map((index) => actualStatus(history[index]));
     const appearances = actualHistory.filter((status) =>
       status === ROTATION_STATUS.FIELD || status === ROTATION_STATUS.GOALKEEPER
     ).length;
@@ -83,27 +102,34 @@ export function buildExternalRotation({ players, attendance, quarters, progress 
   const totalAppearances = rows.reduce((sum, row) => sum + row.appearances, 0);
   const averageAppearances = rows.length ? totalAppearances / rows.length : 0;
 
+  const hasActualQuarters = actualQuarterIndexes.length > 0;
   return {
     rows,
     attendingCount: rows.length,
     averageAppearances,
-    goalkeeperUnexperienced: rows.filter((row) => row.goalkeeper === 0).length,
+    goalkeeperUnexperienced: hasActualQuarters ? rows.filter((row) => row.goalkeeper === 0).length : 0,
     actualQuarterIndexes,
     recommendations: {
-      rest: rows.filter((row) => row.consecutiveField >= 4),
-      caution: rows.filter((row) => row.consecutiveField === 3),
-      play: rows.filter((row) =>
+      rest: hasActualQuarters ? rows.filter((row) => row.consecutiveField >= 4) : [],
+      caution: hasActualQuarters ? rows.filter((row) => row.consecutiveField === 3) : [],
+      play: hasActualQuarters ? rows.filter((row) =>
         row.consecutiveField < 3 &&
         (row.consecutiveRest >= 2 || (averageAppearances >= 1 && row.appearances <= averageAppearances - 1))
-      ),
-      goalkeeper: rows.filter((row) => row.goalkeeper === 0),
+      ) : [],
+      goalkeeper: hasActualQuarters ? rows.filter((row) => row.goalkeeper === 0) : [],
     },
   };
 }
 
-export function rotationBasisLabel(progress) {
+export function rotationBasisLabel(progress, includeCurrent = false) {
+  if (Number.isInteger(progress.activeQuarter) && includeCurrent) {
+    return `${progress.activeQuarter + 1}Q 라인업 포함 · 예상 현황`;
+  }
+  if (Number.isInteger(progress.activeQuarter) && progress.completedThrough < 0) {
+    return `아직 완료된 쿼터가 없습니다 · ${progress.activeQuarter + 1}Q 준비`;
+  }
   if (Number.isInteger(progress.activeQuarter)) {
-    return `현재 ${progress.activeQuarter + 1}Q 진행 중 · ${progress.activeQuarter + 1}Q 포함`;
+    return `${progress.completedThrough + 1}Q 종료 기준 · ${progress.activeQuarter + 1}Q 준비`;
   }
   if (progress.completedThrough >= 0) return `${progress.completedThrough + 1}Q 종료 기준`;
   return '경기 시작 전';

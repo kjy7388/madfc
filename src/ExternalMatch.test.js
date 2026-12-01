@@ -63,6 +63,8 @@ test('copies lineup and goalkeeper only when entering a new quarter', () => {
   fireEvent.change(screen.getByLabelText('골키퍼'), { target: { value: 'p1' } });
   fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
 
+  expect(screen.getByRole('button', { name: '로테이션 현황' })).toHaveClass('active');
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
   expect(within(getLineupRow('김장엽')).getByRole('checkbox')).toBeChecked();
   expect(screen.getByLabelText('골키퍼')).toHaveValue('p1');
 
@@ -141,11 +143,16 @@ test('shows live rotation totals and preserves records across workspace tabs', (
   fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
   const dashboard = screen.getByLabelText('선수 로테이션 현황');
   const jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
-  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('0');
   expect(within(jangRow).getAllByRole('cell')[2]).toHaveTextContent('0');
+  expect(within(jangRow).getAllByRole('cell')[3]).toHaveTextContent('0');
+  expect(within(jangRow).getByRole('button', { name: '김장엽 현재 쿼터 출전 상태 변경' })).toHaveTextContent('GK');
+  expect(screen.getByText('아직 완료된 쿼터가 없습니다 · 1Q 준비')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '현재 Q 포함' }));
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
   expect(within(jangRow).getAllByRole('cell')[3]).toHaveTextContent('1');
-  expect(within(jangRow).getByLabelText('골키퍼 출전')).toHaveTextContent('GK');
-  expect(screen.getByText('현재 1Q 진행 중 · 1Q 포함')).toBeInTheDocument();
+  expect(screen.getByText('1Q 라인업 포함 · 예상 현황')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
   expect(within(getLineupRow('김장엽')).getByRole('checkbox')).toBeChecked();
@@ -156,13 +163,14 @@ test('recalculates rotation after advancing and editing a completed quarter', ()
   configureAndStart();
   fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
   fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
 
   fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
   let dashboard = screen.getByLabelText('선수 로테이션 현황');
   let jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
   expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
-  expect(within(jangRow).getAllByRole('cell')[6]).toHaveTextContent('1');
+  expect(within(jangRow).getAllByRole('cell')[6]).toHaveTextContent('0');
 
   fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
   fireEvent.click(screen.getByRole('button', { name: /1Q/ }));
@@ -172,7 +180,8 @@ test('recalculates rotation after advancing and editing a completed quarter', ()
   dashboard = screen.getByLabelText('선수 로테이션 현황');
   jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
   expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('0');
-  expect(screen.getByText('현재 2Q 진행 중 · 2Q 포함')).toBeInTheDocument();
+  expect(within(jangRow).getAllByRole('cell')[6]).toHaveTextContent('1');
+  expect(screen.getByText('1Q 종료 기준 · 2Q 준비')).toBeInTheDocument();
 });
 
 test('marks a preselected future lineup as planned without increasing appearances', () => {
@@ -184,7 +193,94 @@ test('marks a preselected future lineup as planned without increasing appearance
 
   const dashboard = screen.getByLabelText('선수 로테이션 현황');
   const jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('0');
+  expect(within(jangRow).getByLabelText('필드 출전 예정')).toHaveTextContent('F');
+  expect(screen.getByText('아직 완료된 쿼터가 없습니다 · 1Q 준비')).toBeInTheDocument();
+});
+
+test('uses the same member-first Korean name order in record and rotation tabs', () => {
+  const orderedPlayers = [
+    { id: 'm-z', name: '전창욱' },
+    { id: 'g-z', name: '황훈식', guest: true },
+    { id: 'm-a', name: '고유순' },
+    { id: 'g-a', name: '곽찬웅', guest: true },
+  ];
+  render(<ExternalMatch players={orderedPlayers} />);
+  fireEvent.change(screen.getByLabelText('상대팀 이름'), { target: { value: '테스트 FC' } });
+  orderedPlayers.forEach((player) => {
+    fireEvent.change(screen.getByLabelText(`${player.name} 출석 상태`), { target: { value: 'present' } });
+  });
+  fireEvent.click(screen.getByRole('button', { name: '경기 시작' }));
+
+  const recordOrder = [...document.querySelectorAll('.external-lineup-row > span')]
+    .map((node) => node.firstChild.textContent);
+  expect(recordOrder).toEqual(['고유순', '전창욱', '곽찬웅', '황훈식']);
+
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+  const rotationOrder = [...document.querySelectorAll('.rotation-table tbody td:first-child b')]
+    .map((node) => node.textContent);
+  expect(rotationOrder).toEqual(recordOrder);
+});
+
+test('edits the active planned lineup from rotation without changing completed totals', () => {
+  configureAndStart();
+  fireEvent.click(within(getLineupRow('김장엽')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+  const dashboard = screen.getByLabelText('선수 로테이션 현황');
+  const jangRow = within(dashboard).getByText('김장엽', { selector: '.rotation-table td b' }).closest('tr');
   expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
-  expect(within(jangRow).getByLabelText('출전 예정')).toHaveTextContent('P');
-  expect(screen.getByText('현재 1Q 진행 중 · 1Q 포함')).toBeInTheDocument();
+
+  fireEvent.click(within(jangRow).getByRole('button', { name: '김장엽 현재 쿼터 출전 상태 변경' }));
+  fireEvent.click(within(jangRow).getByRole('button', { name: 'GK 출전' }));
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('1');
+  expect(screen.getByText(/2Q 출전 예정 1명 · GK 김장엽/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '현재 Q 포함' }));
+  expect(within(jangRow).getAllByRole('cell')[1]).toHaveTextContent('2');
+  expect(within(jangRow).getAllByRole('cell')[3]).toHaveTextContent('1');
+
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
+  expect(within(getLineupRow('김장엽')).getByRole('checkbox')).toBeChecked();
+  expect(screen.getByLabelText('골키퍼')).toHaveValue('p1');
+});
+
+test('keeps actual progress while browsing completed and future quarters', () => {
+  configureAndStart();
+  fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
+  fireEvent.click(screen.getByRole('button', { name: /1Q/ }));
+  fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+  fireEvent.click(screen.getByRole('button', { name: /4Q/ }));
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+
+  expect(screen.getByText('1Q 종료 기준 · 2Q 준비')).toBeInTheDocument();
+  expect(screen.getByText('실제 진행 2Q · 현재 4Q 조회 중')).toBeInTheDocument();
+});
+
+test('blocks duplicate next-quarter taps and resets the expected scope', () => {
+  configureAndStart();
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+  fireEvent.click(screen.getByRole('button', { name: '현재 Q 포함' }));
+  fireEvent.click(screen.getByRole('button', { name: '경기 기록' }));
+  const nextButton = screen.getByRole('button', { name: '다음 Q' });
+
+  fireEvent.click(nextButton);
+  fireEvent.click(nextButton);
+
+  expect(screen.getByRole('button', { name: /2Q/ })).toHaveClass('active');
+  expect(screen.getByRole('button', { name: '이전 Q까지' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('1Q 종료 기준 · 2Q 준비')).toBeInTheDocument();
+});
+
+test('asks before completing a quarter from the rotation planning tab', () => {
+  configureAndStart();
+  fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+  window.confirm.mockReturnValueOnce(false);
+
+  fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+  expect(window.confirm).toHaveBeenCalledWith('현재 1Q 출전 선수를 구성 중입니다. 1Q를 완료하고 2Q로 이동하시겠습니까?');
+  expect(screen.getByRole('button', { name: /1Q/ })).toHaveClass('active');
+  expect(screen.getByText('아직 완료된 쿼터가 없습니다 · 1Q 준비')).toBeInTheDocument();
 });

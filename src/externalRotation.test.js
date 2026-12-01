@@ -1,6 +1,7 @@
 import {
   buildExternalRotation,
   normalizeRotationProgress,
+  rotationBasisLabel,
   ROTATION_STATUS,
 } from './externalRotation';
 
@@ -50,15 +51,54 @@ test('excludes planned future lineups from totals and marks them as planned', ()
   ]);
 });
 
-test('includes a scoreless current quarter without relying on goal events', () => {
-  const result = buildExternalRotation({
+test('includes a scoreless current quarter only in expected mode', () => {
+  const input = {
     players: [player],
     attendance: { p1: 'present' },
     quarters: [{ lineup: { p1: true }, goalkeeperId: 'p1' }],
     progress: { completedThrough: -1, activeQuarter: 0 },
-  });
+  };
+  const completedOnly = buildExternalRotation(input);
+  const withCurrent = buildExternalRotation({ ...input, includeCurrent: true });
 
-  expect(result.rows[0]).toMatchObject({ appearances: 1, field: 0, goalkeeper: 1 });
+  expect(completedOnly.rows[0]).toMatchObject({ appearances: 0, field: 0, goalkeeper: 0 });
+  expect(completedOnly.goalkeeperUnexperienced).toBe(0);
+  expect(completedOnly.rows[0].history[0]).toBe(ROTATION_STATUS.PLANNED_GOALKEEPER);
+  expect(completedOnly.recommendations.goalkeeper).toHaveLength(0);
+  expect(withCurrent.rows[0]).toMatchObject({ appearances: 1, field: 0, goalkeeper: 1 });
+});
+
+test('applies the same completed or expected boundary to every metric', () => {
+  const secondPlayer = { id: 'p2', name: '두 번째 선수' };
+  const input = {
+    players: [player, secondPlayer],
+    attendance: { p1: 'present', p2: 'present' },
+    quarters: [
+      { lineup: { p1: true, p2: false }, goalkeeperId: 'p1' },
+      { lineup: { p1: true, p2: false }, goalkeeperId: null },
+      { lineup: { p1: true, p2: true }, goalkeeperId: 'p2' },
+    ],
+    progress: { completedThrough: 1, activeQuarter: 2 },
+  };
+
+  const completed = buildExternalRotation(input);
+  const expected = buildExternalRotation({ ...input, includeCurrent: true });
+
+  expect(completed.rows[0]).toMatchObject({ appearances: 2, field: 1, goalkeeper: 1, consecutiveAppearances: 2, consecutiveField: 1 });
+  expect(completed.rows[1]).toMatchObject({ appearances: 0, goalkeeper: 0, consecutiveRest: 2 });
+  expect(completed.averageAppearances).toBe(1);
+  expect(completed.goalkeeperUnexperienced).toBe(1);
+  expect(expected.rows[0]).toMatchObject({ appearances: 3, field: 2, goalkeeper: 1, consecutiveAppearances: 3, consecutiveField: 2 });
+  expect(expected.rows[1]).toMatchObject({ appearances: 1, field: 0, goalkeeper: 1, consecutiveRest: 0 });
+  expect(expected.averageAppearances).toBe(2);
+  expect(expected.goalkeeperUnexperienced).toBe(0);
+});
+
+test('describes completed and expected rotation scopes without changing progress', () => {
+  const progress = { completedThrough: 2, activeQuarter: 3 };
+  expect(rotationBasisLabel(progress)).toBe('3Q 종료 기준 · 4Q 준비');
+  expect(rotationBasisLabel(progress, true)).toBe('4Q 라인업 포함 · 예상 현황');
+  expect(progress).toEqual({ completedThrough: 2, activeQuarter: 3 });
 });
 
 test('migrates legacy saved matches without rotation progress', () => {
@@ -78,5 +118,5 @@ test('migrates legacy saved matches without rotation progress', () => {
     phase: 'finished',
     currentQuarter: 7,
     quarterCount: 8,
-  })).toEqual({ completedThrough: 7, activeQuarter: null });
+  })).toEqual({ completedThrough: 6, activeQuarter: 7 });
 });

@@ -22,7 +22,7 @@ function createAudioContextMock() {
     createOscillator() {
       const oscillator = {
         type: 'sine',
-        frequency: { setValueAtTime: jest.fn() },
+        frequency: { setValueAtTime: jest.fn(), linearRampToValueAtTime: jest.fn() },
         connect: jest.fn(),
         disconnect: jest.fn(),
         start: jest.fn(),
@@ -69,15 +69,21 @@ describe('timer buzzer', () => {
     expect(isTimerSoundEnabled()).toBe(false);
   });
 
-  test('unlocks silently and schedules a three-second two-tone buzzer', async () => {
+  test('unlocks silently and schedules a short then long referee whistle', async () => {
     await expect(prepareTimerBuzzer()).resolves.toBe(true);
     await expect(playTimerBuzzer()).resolves.toBe(true);
 
-    const soundingSources = window.__buzzerSources.slice(-2);
-    expect(soundingSources).toHaveLength(2);
-    soundingSources.forEach((source) => {
+    const soundingSources = window.__buzzerSources.slice(-6);
+    expect(soundingSources).toHaveLength(6);
+    soundingSources.slice(0, 3).forEach((source) => {
+      expect(source.type).toBe('sine');
       expect(source.start).toHaveBeenCalledWith(10);
-      expect(source.stop).toHaveBeenCalledWith(13);
+      expect(source.stop).toHaveBeenCalledWith(10.4);
+    });
+    soundingSources.slice(3).forEach((source) => {
+      expect(source.type).toBe('sine');
+      expect(source.start).toHaveBeenCalledWith(10.6);
+      expect(source.stop).toHaveBeenCalledWith(11.4);
     });
   });
 
@@ -89,7 +95,7 @@ describe('timer buzzer', () => {
 
   test('stops all active oscillators without throwing', async () => {
     await playTimerBuzzer();
-    const soundingSources = window.__buzzerSources.slice(-2);
+    const soundingSources = window.__buzzerSources.slice(-6);
     stopTimerBuzzer();
     soundingSources.forEach((source) => expect(source.stop).toHaveBeenCalled());
   });

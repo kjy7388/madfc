@@ -167,6 +167,20 @@ describe('QuarterTimer rendering', () => {
     expect(screen.getByRole('button', { name: '시작' })).toBeDisabled();
   });
 
+  test('keeps the label and sound control in a shared header above the display and ended state', () => {
+    const timer = normalizeMatchTimer({
+      defaultDurationSeconds: 0,
+      quarters: [{ durationSeconds: 0, remainingSeconds: 0, running: false, endAt: null }],
+    }, 1);
+    const { container } = render(<TimerHarness initialTimer={timer} />);
+    const timerElement = container.querySelector('.quarter-timer');
+    const topLine = timerElement.querySelector('.quarter-timer-topline');
+
+    expect(topLine).toContainElement(screen.getByText('1Q 남은 시간'));
+    expect(topLine).toContainElement(screen.getByRole('button', { name: '타이머 알림음 끄기' }));
+    expect(timerElement.querySelector('.quarter-timer-display').nextElementSibling).toHaveClass('quarter-timer-ended');
+  });
+
   test('plays the buzzer once when a running timer naturally expires', () => {
     render(<TimerHarness initialTimer={pausedTimer(1)} />);
     fireEvent.click(screen.getByRole('button', { name: '시작' }));

@@ -25,6 +25,10 @@
   text-align: center;
 }
 
+.quarter-timer-topline {
+  min-width: 0;
+}
+
 .quarter-timer .quarter-timer-sound-toggle {
   position: absolute;
   top: -2px;
@@ -278,11 +282,29 @@
   }
 
   .quarter-timer {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     padding-left: 8px;
   }
 
+  .quarter-timer-topline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .quarter-timer-label {
+    min-width: 0;
+    text-align: left;
+    white-space: nowrap;
+  }
+
   .quarter-timer .quarter-timer-sound-toggle {
-    top: -4px;
+    position: static;
+    flex: 0 0 32px;
     width: 32px;
     min-width: 32px;
     height: 32px;
@@ -290,7 +312,19 @@
   }
 
   .quarter-timer-display {
+    width: 100%;
+    margin-top: 2px;
     font-size: clamp(1.65rem, 9vw, 2.35rem);
+    text-align: center;
+  }
+
+  .quarter-timer-ended {
+    position: static;
+    display: block;
+    width: 100%;
+    margin-top: 3px;
+    line-height: 1.2;
+    text-align: center;
   }
 
   .quarter-timer-controls {

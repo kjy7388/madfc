@@ -226,20 +226,22 @@ export default function QuarterTimer({ timer, quarterIndex, onChange, timerKey =
 
   return (
     <section className="quarter-timer" aria-label={`${quarterIndex + 1}쿼터 타이머`}>
-      <button
-        type="button"
-        className={`quarter-timer-sound-toggle ${soundEnabled ? 'is-on' : 'is-off'}`}
-        onClick={toggleSound}
-        aria-label={`타이머 알림음 ${soundEnabled ? '끄기' : '켜기'}`}
-        aria-pressed={soundEnabled}
-        title={`알림음 ${soundEnabled ? 'ON' : 'OFF'}`}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 9v6h4l5 4V5L8 9H4z" />
-          {soundEnabled ? <path d="M16 8c1.3 1 2 2.3 2 4s-.7 3-2 4M18.5 5.5c2 1.7 3 3.8 3 6.5s-1 4.8-3 6.5" /> : <path d="m16 9 5 6m0-6-5 6" />}
-        </svg>
-      </button>
-      <p className="quarter-timer-label">{quarterIndex + 1}Q 남은 시간</p>
+      <div className="quarter-timer-topline">
+        <p className="quarter-timer-label">{quarterIndex + 1}Q 남은 시간</p>
+        <button
+          type="button"
+          className={`quarter-timer-sound-toggle ${soundEnabled ? 'is-on' : 'is-off'}`}
+          onClick={toggleSound}
+          aria-label={`타이머 알림음 ${soundEnabled ? '끄기' : '켜기'}`}
+          aria-pressed={soundEnabled}
+          title={`알림음 ${soundEnabled ? 'ON' : 'OFF'}`}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4z" />
+            {soundEnabled ? <path d="M16 8c1.3 1 2 2.3 2 4s-.7 3-2 4M18.5 5.5c2 1.7 3 3.8 3 6.5s-1 4.8-3 6.5" /> : <path d="m16 9 5 6m0-6-5 6" />}
+          </svg>
+        </button>
+      </div>
       <strong className={`quarter-timer-display ${urgency}`.trim()} aria-live="polite">{formatTimer(remaining)}</strong>
       {remaining === 0 && <span className="quarter-timer-ended">종료</span>}
       <div className="quarter-timer-controls">

@@ -11,6 +11,7 @@ import {
 
 function createAudioContextMock() {
   const sources = [];
+  const gains = [];
   class AudioContextMock {
     constructor() {
       this.currentTime = 10;
@@ -34,7 +35,7 @@ function createAudioContextMock() {
     }
 
     createGain() {
-      return {
+      const gain = {
         gain: {
           setValueAtTime: jest.fn(),
           linearRampToValueAtTime: jest.fn(),
@@ -42,17 +43,20 @@ function createAudioContextMock() {
         connect: jest.fn(),
         disconnect: jest.fn(),
       };
+      gains.push(gain);
+      return gain;
     }
   }
-  return { AudioContextMock, sources };
+  return { AudioContextMock, sources, gains };
 }
 
 describe('timer buzzer', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    const { AudioContextMock, sources } = createAudioContextMock();
+    const { AudioContextMock, sources, gains } = createAudioContextMock();
     window.AudioContext = AudioContextMock;
     window.__buzzerSources = sources;
+    window.__buzzerGains = gains;
     resetTimerBuzzerForTests();
   });
 
@@ -60,6 +64,7 @@ describe('timer buzzer', () => {
     stopTimerBuzzer();
     delete window.AudioContext;
     delete window.__buzzerSources;
+    delete window.__buzzerGains;
   });
 
   test('defaults to on and stores a shared preference separately', () => {
@@ -69,21 +74,27 @@ describe('timer buzzer', () => {
     expect(isTimerSoundEnabled()).toBe(false);
   });
 
-  test('unlocks silently and schedules a short then long referee whistle', async () => {
+  test('unlocks silently and schedules the original two-second two-tone buzzer', async () => {
     await expect(prepareTimerBuzzer()).resolves.toBe(true);
     await expect(playTimerBuzzer()).resolves.toBe(true);
 
-    const soundingSources = window.__buzzerSources.slice(-6);
-    expect(soundingSources).toHaveLength(6);
-    soundingSources.slice(0, 3).forEach((source) => {
-      expect(source.type).toBe('sine');
-      expect(source.start).toHaveBeenCalledWith(10);
-      expect(source.stop).toHaveBeenCalledWith(10.4);
+    const soundingSources = window.__buzzerSources.slice(-2);
+    expect(soundingSources).toHaveLength(2);
+    expect(soundingSources[0].type).toBe('sawtooth');
+    expect(soundingSources[0].frequency.setValueAtTime).toHaveBeenCalledWith(110, 10);
+    expect(soundingSources[1].type).toBe('square');
+    expect(soundingSources[1].frequency.setValueAtTime).toHaveBeenCalledWith(220, 10);
+    const soundingGains = window.__buzzerGains.slice(-2);
+    expect(soundingGains[0].gain.setValueAtTime).toHaveBeenNthCalledWith(1, 0.12, 10);
+    expect(soundingGains[0].gain.setValueAtTime).toHaveBeenNthCalledWith(2, 0.12, 11.92);
+    expect(soundingGains[1].gain.setValueAtTime).toHaveBeenNthCalledWith(1, 0.055, 10);
+    expect(soundingGains[1].gain.setValueAtTime).toHaveBeenNthCalledWith(2, 0.055, 11.92);
+    soundingGains.forEach((gain) => {
+      expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 12);
     });
-    soundingSources.slice(3).forEach((source) => {
-      expect(source.type).toBe('sine');
-      expect(source.start).toHaveBeenCalledWith(10.6);
-      expect(source.stop).toHaveBeenCalledWith(11.4);
+    soundingSources.forEach((source) => {
+      expect(source.start).toHaveBeenCalledWith(10);
+      expect(source.stop).toHaveBeenCalledWith(12);
     });
   });
 
@@ -95,7 +106,7 @@ describe('timer buzzer', () => {
 
   test('stops all active oscillators without throwing', async () => {
     await playTimerBuzzer();
-    const soundingSources = window.__buzzerSources.slice(-6);
+    const soundingSources = window.__buzzerSources.slice(-2);
     stopTimerBuzzer();
     soundingSources.forEach((source) => expect(source.stop).toHaveBeenCalled());
   });

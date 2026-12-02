@@ -254,6 +254,24 @@
   font-size: 0.62rem;
 }
 
+.auto-rotation-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  color: #b9c8de;
+  cursor: pointer;
+  font-size: 0.65rem;
+  font-weight: 900;
+}
+
+.auto-rotation-toggle input {
+  width: 30px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+
 .rotation-scope-toggle {
   display: grid;
   grid-template-columns: repeat(2, auto);
@@ -457,25 +475,34 @@ button.rotation-status {
 .rotation-plan-note b { color: #bcd2f7; }
 .rotation-plan-note span { color: var(--muted); }
 
-.rotation-recommendations {
+.rotation-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.rotation-recommendations,
+.rotation-auto-reasons {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px 10px;
-  margin-top: 9px;
   padding: 8px 10px;
   border: 1px solid rgba(43, 54, 80, 0.8);
   border-radius: 9px;
   background: rgba(13, 21, 37, 0.65);
 }
 
-.rotation-recommendations h3 {
+.rotation-recommendations h3,
+.rotation-auto-reasons h3 {
   grid-column: 1 / -1;
   margin: 0;
   color: #9db9e9;
   font-size: 0.68rem;
 }
 
-.rotation-recommendations p {
+.rotation-recommendations p,
+.rotation-auto-reasons p {
   display: flex;
   gap: 6px;
   margin: 0;
@@ -483,6 +510,13 @@ button.rotation-status {
   font-size: 0.66rem;
   line-height: 1.35;
 }
+
+.rotation-auto-reasons { grid-template-columns: 1fr; align-content: start; }
+.rotation-auto-reasons p { display: block; overflow-wrap: anywhere; }
+.rotation-auto-reasons p b { display: inline-block; margin-right: 6px; color: #9db9e9; }
+.rotation-auto-reasons .manual-change b { color: #ffad5c; }
+.rotation-auto-reasons .auto-complete { color: #83d6ad; }
+.rotation-auto-reasons .auto-warning { color: #ffad5c; }
 
 .rotation-recommendations p b { flex: 0 0 auto; }
 .rotation-recommendations p span { color: #7f8a9d; }
@@ -847,6 +881,7 @@ button.rotation-status {
   .rotation-status-editor > .rotation-status { width: 100%; min-height: 32px; }
   .rotation-status-menu { width: 112px; }
   .rotation-plan-note { display: grid; gap: 3px; }
+  .rotation-insights { grid-template-columns: 1fr; }
   .rotation-recommendations { grid-template-columns: 1fr; }
 }
 

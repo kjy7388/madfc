@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ExternalMatch, {
+  AUTO_ROTATION_STORAGE_KEY,
   createInitialExternalMatch,
   EXTERNAL_STORAGE_KEY,
   formatExternalExportText,
@@ -283,4 +284,141 @@ test('asks before completing a quarter from the rotation planning tab', () => {
   expect(window.confirm).toHaveBeenCalledWith('현재 1Q 출전 선수를 구성 중입니다. 1Q를 완료하고 2Q로 이동하시겠습니까?');
   expect(screen.getByRole('button', { name: /1Q/ })).toHaveClass('active');
   expect(screen.getByText('아직 완료된 쿼터가 없습니다 · 1Q 준비')).toBeInTheDocument();
+});
+
+describe('automatic external rotation workflow', () => {
+  const rotationPlayers = Array.from({ length: 8 }, (_, index) => ({
+    id: `r${index + 1}`,
+    name: `선수${index + 1}`,
+    guest: index >= 6,
+  }));
+
+  function storePlayingMatch(targetQuarter = null) {
+    const match = createInitialExternalMatch();
+    match.phase = 'playing';
+    match.opponent = '자동 로테이션 FC';
+    match.rotationProgress = { completedThrough: -1, activeQuarter: 0 };
+    match.attendance = Object.fromEntries(rotationPlayers.map((player) => [player.id, 'present']));
+    match.quarters[0] = {
+      ...match.quarters[0],
+      initialized: true,
+      lineupRecorded: true,
+      lineupSource: 'manual',
+      lineup: Object.fromEntries(rotationPlayers.map((player, index) => [player.id, index < 6])),
+      goalkeeperId: 'r6',
+    };
+    if (targetQuarter) match.quarters[1] = { ...match.quarters[1], ...targetQuarter };
+    window.localStorage.setItem(EXTERNAL_STORAGE_KEY, JSON.stringify(match));
+  }
+
+  test('confirms the Q1 format and applies one planned lineup on the first actual advance', async () => {
+    storePlayingMatch();
+    render(<ExternalMatch players={rotationPlayers} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    expect(screen.getByRole('button', { name: '로테이션 현황' })).toHaveClass('active');
+    expect(screen.getByText(/6대6 · 2Q 출전 예정 6명/)).toBeInTheDocument();
+    expect(screen.getByText('2Q 자동 로테이션 배정 사유')).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.rotationAutomation.teamSize).toBe(6);
+      expect(saved.rotationAutomation.assignments[1].status).toBe('applied');
+      expect(Object.values(saved.quarters[1].lineup).filter(Boolean)).toHaveLength(6);
+      expect(saved.quarters[1].lineupSource).toBe('auto');
+      expect(saved.rotationProgress).toEqual({ completedThrough: 0, activeQuarter: 1 });
+    });
+  });
+
+  test('keeps the legacy copied lineup when automatic rotation is off', async () => {
+    storePlayingMatch();
+    window.localStorage.setItem(AUTO_ROTATION_STORAGE_KEY, 'false');
+    render(<ExternalMatch players={rotationPlayers} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    expect(screen.getByText('자동 로테이션이 꺼져 있습니다.')).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.rotationAutomation.teamSize).toBe(6);
+      expect(saved.rotationAutomation.assignments[1].status).toBe('disabled');
+      expect(saved.quarters[1].goalkeeperId).toBe('r6');
+      expect(saved.quarters[1].lineupSource).toBe('copied');
+    });
+  });
+
+  test('protects a manually prepared future lineup from automatic replacement', async () => {
+    const manualLineup = Object.fromEntries(rotationPlayers.map((player, index) => [player.id, index >= 2]));
+    storePlayingMatch({
+      initialized: true,
+      lineupRecorded: true,
+      lineupSource: 'manual',
+      lineup: manualLineup,
+      goalkeeperId: 'r8',
+    });
+    render(<ExternalMatch players={rotationPlayers} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    expect(screen.getByText('기존에 직접 구성한 라인업을 유지했습니다.')).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.rotationAutomation.assignments[1].status).toBe('protected');
+      expect(saved.quarters[1].lineup).toEqual(manualLineup);
+      expect(saved.quarters[1].goalkeeperId).toBe('r8');
+    });
+  });
+
+  test('does not rerun a saved automatic assignment after reload', async () => {
+    storePlayingMatch();
+    const firstRender = render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY)).rotationAutomation.assignments[1]).toBeTruthy());
+    const beforeReload = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+    firstRender.unmount();
+
+    render(<ExternalMatch players={rotationPlayers} />);
+    const afterReload = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+
+    expect(afterReload.quarters[1].lineup).toEqual(beforeReload.quarters[1].lineup);
+    expect(afterReload.rotationAutomation.assignments[1]).toEqual(beforeReload.rotationAutomation.assignments[1]);
+    fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+    expect(screen.getByText('2Q 자동 로테이션 배정 사유')).toBeInTheDocument();
+  });
+
+  test('shows the extended appearance rest reason after applying the real five-quarter case', async () => {
+    const match = createInitialExternalMatch();
+    const completedQuarter = (fieldIds, goalkeeperId, index) => ({
+      ...match.quarters[index],
+      initialized: true,
+      lineupRecorded: true,
+      lineupSource: 'manual',
+      lineup: Object.fromEntries(rotationPlayers.map((player) => [player.id, fieldIds.includes(player.id) || player.id === goalkeeperId])),
+      goalkeeperId,
+    });
+    match.phase = 'playing';
+    match.opponent = '연속 출전 FC';
+    match.currentQuarter = 4;
+    match.rotationProgress = { completedThrough: 3, activeQuarter: 4 };
+    match.rotationAutomation = { teamSize: 6, formatMessage: '6대6 경기 방식이 확정되었습니다.', assignments: {} };
+    match.attendance = Object.fromEntries(rotationPlayers.map((player) => [player.id, 'present']));
+    match.quarters[0] = completedQuarter(['r2', 'r3', 'r4', 'r5', 'r6'], 'r1', 0);
+    match.quarters[1] = completedQuarter(['r1', 'r2', 'r3', 'r7', 'r8'], 'r5', 1);
+    match.quarters[2] = completedQuarter(['r1', 'r2', 'r3', 'r4', 'r6'], 'r5', 2);
+    match.quarters[3] = completedQuarter(['r4', 'r5', 'r6', 'r7', 'r8'], 'r3', 3);
+    match.quarters[4] = completedQuarter(['r1', 'r2', 'r4', 'r7', 'r8'], 'r3', 4);
+    window.localStorage.setItem(EXTERNAL_STORAGE_KEY, JSON.stringify(match));
+    render(<ExternalMatch players={rotationPlayers} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    expect(screen.getByText(/선수3: 5Q 연속 출전\(필드 3Q, GK 2Q\) 후 휴식/)).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.quarters[5].lineup.r3).toBe(false);
+      expect(saved.quarters[5].lineup.r5).toBe(true);
+      expect(saved.quarters[5].lineup.r6).toBe(true);
+      expect(Object.values(saved.quarters[5].lineup).filter(Boolean)).toHaveLength(6);
+    });
+  });
 });

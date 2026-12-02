@@ -1,0 +1,259 @@
+export const ROTATION_ROLE = {
+  FIELD: 'field',
+  GOALKEEPER: 'goalkeeper',
+  REST: 'rest',
+};
+
+const uniqueIds = (ids) => [...new Set((ids || []).filter(Boolean).map(String))];
+
+function roleForQuarter(quarter, playerId) {
+  if (quarter?.lineup?.[playerId] !== true) return ROTATION_ROLE.REST;
+  return quarter.goalkeeperId === playerId ? ROTATION_ROLE.GOALKEEPER : ROTATION_ROLE.FIELD;
+}
+
+function trailingCount(history, role) {
+  let count = 0;
+  for (let index = history.length - 1; index >= 0 && history[index] === role; index -= 1) count += 1;
+  return count;
+}
+
+function trailingAppearances(history) {
+  let count = 0;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    if (history[index] === ROTATION_ROLE.REST) break;
+    count += 1;
+  }
+  return count;
+}
+
+function lastIndex(history, role) {
+  return history.lastIndexOf(role);
+}
+
+export function buildRotationPlayerStats(attendingIds, completedQuarters) {
+  return uniqueIds(attendingIds).map((playerId) => {
+    const history = (completedQuarters || []).map((quarter) => roleForQuarter(quarter, playerId));
+    const consecutiveAppearances = trailingAppearances(history);
+    const appearanceStreak = consecutiveAppearances ? history.slice(-consecutiveAppearances) : [];
+    return {
+      playerId,
+      history,
+      previousRole: history.at(-1) || null,
+      fieldCount: history.filter((role) => role === ROTATION_ROLE.FIELD).length,
+      goalkeeperCount: history.filter((role) => role === ROTATION_ROLE.GOALKEEPER).length,
+      restCount: history.filter((role) => role === ROTATION_ROLE.REST).length,
+      consecutiveAppearances,
+      consecutiveAppearanceField: appearanceStreak.filter((role) => role === ROTATION_ROLE.FIELD).length,
+      consecutiveAppearanceGoalkeeper: appearanceStreak.filter((role) => role === ROTATION_ROLE.GOALKEEPER).length,
+      consecutiveField: trailingCount(history, ROTATION_ROLE.FIELD),
+      consecutiveGoalkeeper: trailingCount(history, ROTATION_ROLE.GOALKEEPER),
+      consecutiveRest: trailingCount(history, ROTATION_ROLE.REST),
+      lastField: lastIndex(history, ROTATION_ROLE.FIELD),
+      lastGoalkeeper: lastIndex(history, ROTATION_ROLE.GOALKEEPER),
+      lastRest: lastIndex(history, ROTATION_ROLE.REST),
+    };
+  });
+}
+
+export function detectExternalMatchFormat({ quarter, attendingIds }) {
+  const attendance = new Set(uniqueIds(attendingIds));
+  const selectedIds = Object.entries(quarter?.lineup || {})
+    .filter(([, selected]) => selected === true)
+    .map(([playerId]) => String(playerId));
+  const goalkeeperId = quarter?.goalkeeperId ? String(quarter.goalkeeperId) : null;
+
+  if (!goalkeeperId) return { valid: false, teamSize: null, message: '1Q 골키퍼가 지정되지 않아 경기 방식을 확정하지 못했습니다.' };
+  if (!attendance.has(goalkeeperId) || !selectedIds.includes(goalkeeperId)) {
+    return { valid: false, teamSize: null, message: '1Q 골키퍼가 참석 및 출전 명단과 일치하지 않습니다.' };
+  }
+  if (new Set(selectedIds).size !== selectedIds.length || selectedIds.some((id) => !attendance.has(id))) {
+    return { valid: false, teamSize: null, message: '1Q 출전 선수 데이터가 참석 명단과 일치하지 않습니다.' };
+  }
+  if (![5, 6].includes(selectedIds.length)) {
+    return { valid: false, teamSize: null, message: '1Q 전체 출전 인원이 5명 또는 6명이 아니어서 자동 로테이션을 적용하지 않았습니다.' };
+  }
+  if (attendance.size < selectedIds.length) {
+    return { valid: false, teamSize: null, message: '참석 인원이 경기 출전 인원보다 적습니다.' };
+  }
+  return {
+    valid: true,
+    teamSize: selectedIds.length,
+    fieldCount: selectedIds.length - 1,
+    message: `${selectedIds.length}대${selectedIds.length} 경기 방식이 확정되었습니다.`,
+  };
+}
+
+function combinations(items, count, start = 0, selected = [], output = []) {
+  if (selected.length === count) {
+    output.push([...selected]);
+    return output;
+  }
+  for (let index = start; index <= items.length - (count - selected.length); index += 1) {
+    selected.push(items[index]);
+    combinations(items, count, index + 1, selected, output);
+    selected.pop();
+  }
+  return output;
+}
+
+const spread = (values) => values.length ? Math.max(...values) - Math.min(...values) : 0;
+const squareSum = (values) => values.reduce((sum, value) => sum + value * value, 0);
+
+function compareScore(left, right) {
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return left[index] - right[index];
+  }
+  return 0;
+}
+
+function scoreCandidate(stats, fieldSet, goalkeeperId) {
+  const resulting = stats.map((stat) => {
+    const role = stat.playerId === goalkeeperId
+      ? ROTATION_ROLE.GOALKEEPER
+      : fieldSet.has(stat.playerId)
+        ? ROTATION_ROLE.FIELD
+        : ROTATION_ROLE.REST;
+    return {
+      ...stat,
+      role,
+      nextField: stat.fieldCount + Number(role === ROTATION_ROLE.FIELD),
+      nextGoalkeeper: stat.goalkeeperCount + Number(role === ROTATION_ROLE.GOALKEEPER),
+      nextRest: stat.restCount + Number(role === ROTATION_ROLE.REST),
+      nextConsecutiveField: role === ROTATION_ROLE.FIELD ? stat.consecutiveField + 1 : 0,
+    };
+  });
+  const goalkeeper = resulting.find((row) => row.role === ROTATION_ROLE.GOALKEEPER);
+  const previousGoalkeeper = stats.find((row) => row.previousRole === ROTATION_ROLE.GOALKEEPER);
+  const extendedAppearanceRows = resulting.filter((row) => row.consecutiveAppearances >= 5);
+  const fourQuarterAppearanceRows = resulting.filter((row) => row.consecutiveAppearances === 4);
+  const roleRecency = resulting.reduce((sum, row) => {
+    if (row.role === ROTATION_ROLE.FIELD) return sum + row.lastField;
+    if (row.role === ROTATION_ROLE.GOALKEEPER) return sum + row.lastGoalkeeper;
+    return sum + row.lastRest;
+  }, 0);
+  return [
+    resulting.filter((row) => row.role === ROTATION_ROLE.REST && row.previousRole === ROTATION_ROLE.REST).length,
+    -resulting.filter((row) => row.role === ROTATION_ROLE.FIELD && row.previousRole === ROTATION_ROLE.REST).length,
+    extendedAppearanceRows.filter((row) => row.role !== ROTATION_ROLE.REST).length,
+    -extendedAppearanceRows.filter((row) => row.role === ROTATION_ROLE.REST)
+      .reduce((sum, row) => sum + row.consecutiveAppearances, 0),
+    previousGoalkeeper && previousGoalkeeper.role !== ROTATION_ROLE.FIELD ? 1 : 0,
+    goalkeeper?.previousRole === ROTATION_ROLE.GOALKEEPER ? 1 : 0,
+    goalkeeper?.previousRole !== ROTATION_ROLE.FIELD ? 1 : 0,
+    fourQuarterAppearanceRows.filter((row) => row.role !== ROTATION_ROLE.REST).length,
+    -fourQuarterAppearanceRows.filter((row) => row.role === ROTATION_ROLE.REST)
+      .reduce((sum, row) => sum + row.consecutiveAppearances, 0),
+    Math.max(...resulting.map((row) => row.nextConsecutiveField)),
+    squareSum(resulting.map((row) => row.nextConsecutiveField)),
+    spread(resulting.map((row) => row.nextGoalkeeper)),
+    squareSum(resulting.map((row) => row.nextGoalkeeper)),
+    spread(resulting.map((row) => row.nextField)),
+    squareSum(resulting.map((row) => row.nextField)),
+    spread(resulting.map((row) => row.nextRest)),
+    squareSum(resulting.map((row) => row.nextRest)),
+    roleRecency,
+  ];
+}
+
+function reasonFor(stat, role, minimums) {
+  if (role === ROTATION_ROLE.FIELD) {
+    if (stat.previousRole === ROTATION_ROLE.REST) return '직전 Q 휴식 후 필드 복귀';
+    if (stat.previousRole === ROTATION_ROLE.GOALKEEPER) return '직전 Q GK 후 필드 복귀';
+    if (stat.fieldCount === minimums.field) return '누적 필드 출전 균형';
+    return '필드 인원 구성 및 누적 출전 균형';
+  }
+  if (role === ROTATION_ROLE.GOALKEEPER) {
+    if (stat.goalkeeperCount === 0) return 'GK 미경험 및 순환 배정';
+    if (stat.consecutiveField >= 2) return `연속 필드 ${stat.consecutiveField}Q 후 GK 순환`;
+    return '누적 GK 출전 횟수 균형';
+  }
+  if (stat.consecutiveAppearances >= 5) {
+    return `${stat.consecutiveAppearances}Q 연속 출전(필드 ${stat.consecutiveAppearanceField}Q, GK ${stat.consecutiveAppearanceGoalkeeper}Q) 후 휴식`;
+  }
+  if (stat.consecutiveAppearances === 4) return '4Q 연속 전체 출전을 고려한 우선 휴식';
+  if (stat.consecutiveField >= 2) return `연속 필드 ${stat.consecutiveField}Q 후 휴식`;
+  if (stat.restCount === minimums.rest) return '누적 휴식 횟수 균형';
+  return '필드·휴식 횟수 균형';
+}
+
+export function recommendExternalRotation({ attendingIds, teamSize, completedQuarters, targetQuarter }) {
+  const suppliedPlayerIds = (attendingIds || []).filter(Boolean).map(String);
+  const playerIds = uniqueIds(attendingIds);
+  const fieldCount = Number(teamSize) - 1;
+  if (![5, 6].includes(Number(teamSize))) {
+    return { valid: false, targetQuarter, fieldIds: [], goalkeeperId: null, restIds: playerIds, reasons: {}, messages: ['경기 방식이 확정되지 않았습니다.'] };
+  }
+  if (playerIds.length < teamSize) {
+    return { valid: false, targetQuarter, fieldIds: [], goalkeeperId: null, restIds: playerIds, reasons: {}, messages: ['참석 인원이 확정된 출전 인원보다 적습니다.'] };
+  }
+  if (suppliedPlayerIds.length !== playerIds.length) {
+    return { valid: false, targetQuarter, fieldIds: [], goalkeeperId: null, restIds: playerIds, reasons: {}, messages: ['참석 선수 ID가 중복되어 자동 배정을 적용하지 않았습니다.'] };
+  }
+  if (!Array.isArray(completedQuarters) || completedQuarters.length === 0) {
+    return { valid: false, targetQuarter, fieldIds: [], goalkeeperId: null, restIds: playerIds, reasons: {}, messages: ['완료된 쿼터 기록이 없어 자동 배정을 계산할 수 없습니다.'] };
+  }
+  const attendance = new Set(playerIds);
+  const hasInvalidCompletedQuarter = completedQuarters.some((quarter) => {
+    const goalkeeperId = quarter?.goalkeeperId ? String(quarter.goalkeeperId) : null;
+    const selectedIds = Object.entries(quarter?.lineup || {})
+      .filter(([, selected]) => selected === true)
+      .map(([playerId]) => String(playerId));
+    return !goalkeeperId || !attendance.has(goalkeeperId) || !selectedIds.includes(goalkeeperId) ||
+      selectedIds.some((playerId) => !attendance.has(playerId));
+  });
+  if (hasInvalidCompletedQuarter) {
+    return { valid: false, targetQuarter, fieldIds: [], goalkeeperId: null, restIds: playerIds, reasons: {}, messages: ['완료된 쿼터의 출전 선수 또는 GK 기록이 불완전하여 자동 배정을 적용하지 않았습니다.'] };
+  }
+
+  const stats = buildRotationPlayerStats(playerIds, completedQuarters);
+  let best = null;
+  playerIds.forEach((goalkeeperId) => {
+    const fieldCandidates = playerIds.filter((id) => id !== goalkeeperId);
+    combinations(fieldCandidates, fieldCount).forEach((fieldIds) => {
+      const fieldSet = new Set(fieldIds);
+      const score = scoreCandidate(stats, fieldSet, goalkeeperId);
+      const signature = `${goalkeeperId}|${[...fieldIds].sort().join(',')}`;
+      if (!best || compareScore(score, best.score) < 0 || (compareScore(score, best.score) === 0 && signature < best.signature)) {
+        best = { goalkeeperId, fieldIds, score, signature };
+      }
+    });
+  });
+
+  const fieldSet = new Set(best.fieldIds);
+  const restIds = playerIds.filter((id) => id !== best.goalkeeperId && !fieldSet.has(id));
+  const minimums = {
+    field: Math.min(...stats.map((stat) => stat.fieldCount)),
+    rest: Math.min(...stats.map((stat) => stat.restCount)),
+  };
+  const reasons = Object.fromEntries(stats.map((stat) => {
+    const role = stat.playerId === best.goalkeeperId
+      ? ROTATION_ROLE.GOALKEEPER
+      : fieldSet.has(stat.playerId)
+        ? ROTATION_ROLE.FIELD
+        : ROTATION_ROLE.REST;
+    return [stat.playerId, { role, reason: reasonFor(stat, role, minimums) }];
+  }));
+  const consecutiveRestIds = stats
+    .filter((stat) => stat.previousRole === ROTATION_ROLE.REST && restIds.includes(stat.playerId))
+    .map((stat) => stat.playerId);
+  const messages = consecutiveRestIds.length
+    ? ['전체 출전 인원 제한으로 연속 휴식이 불가피한 선수가 있습니다.']
+    : [];
+
+  return {
+    valid: true,
+    targetQuarter,
+    teamSize,
+    fieldIds: [...best.fieldIds],
+    goalkeeperId: best.goalkeeperId,
+    restIds,
+    reasons,
+    messages,
+  };
+}
+
+export function recommendationToLineup(recommendation, attendingIds) {
+  if (!recommendation?.valid) return null;
+  const selected = new Set([...recommendation.fieldIds, recommendation.goalkeeperId]);
+  return Object.fromEntries(uniqueIds(attendingIds).map((playerId) => [playerId, selected.has(playerId)]));
+}

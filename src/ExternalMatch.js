@@ -11,10 +11,17 @@ import {
   rotationBasisLabel,
   ROTATION_STATUS,
 } from './externalRotation';
+import {
+  detectExternalMatchFormat,
+  recommendExternalRotation,
+  recommendationToLineup,
+  ROTATION_ROLE,
+} from './externalRotationRecommendation';
 import { stopTimerBuzzer } from './timerBuzzer';
 import './external-match.css';
 
 export const EXTERNAL_STORAGE_KEY = 'madfc-external-match-v1';
+export const AUTO_ROTATION_STORAGE_KEY = 'madfc-external-auto-rotation-enabled';
 const DEFAULT_QUARTERS = 8;
 
 export const ATTENDANCE_OPTIONS = [
@@ -42,6 +49,7 @@ function emptyQuarter(index) {
     lineup: {},
     lineupRecorded: false,
     goalkeeperId: null,
+    lineupSource: null,
   };
 }
 
@@ -63,7 +71,28 @@ export function createInitialExternalMatch() {
     nextSequence: 1,
     timer: normalizeMatchTimer(null, DEFAULT_QUARTERS),
     rotationProgress: { completedThrough: -1, activeQuarter: null },
+    rotationAutomation: { teamSize: null, formatMessage: '', assignments: {} },
   };
+}
+
+function normalizeRotationAutomation(match) {
+  const saved = match?.rotationAutomation;
+  if (saved && typeof saved === 'object') {
+    return {
+      teamSize: [5, 6].includes(saved.teamSize) ? saved.teamSize : null,
+      formatMessage: saved.formatMessage || '',
+      assignments: saved.assignments && typeof saved.assignments === 'object' ? saved.assignments : {},
+    };
+  }
+  const progress = normalizeRotationProgress(match);
+  if (progress.completedThrough >= 0) {
+    const attendingIds = Object.entries(match?.attendance || {})
+      .filter(([, status]) => isAttending(status))
+      .map(([playerId]) => playerId);
+    const detected = detectExternalMatchFormat({ quarter: match?.quarters?.[0], attendingIds });
+    if (detected.valid) return { teamSize: detected.teamSize, formatMessage: detected.message, assignments: {} };
+  }
+  return { teamSize: null, formatMessage: '', assignments: {} };
 }
 
 function loadSavedExternalMatch() {
@@ -78,6 +107,7 @@ function loadSavedExternalMatch() {
         quarters: saved.quarters.map((quarter, index) => ({ ...emptyQuarter(index), ...quarter, lineup: quarter.lineup || {} })),
         timer: normalizeMatchTimer(saved.timer, saved.quarterCount || saved.quarters.length),
         rotationProgress: normalizeRotationProgress(saved),
+        rotationAutomation: normalizeRotationAutomation(saved),
       };
     }
   } catch (error) {
@@ -132,7 +162,16 @@ function initializeQuarter(quarter, playerIds, previousQuarter = null) {
     lineup,
     lineupRecorded: previousQuarter?.lineupRecorded === true,
     goalkeeperId,
+    lineupSource: previousQuarter ? 'copied' : quarter.lineupSource,
   };
+}
+
+function loadAutoRotationEnabled() {
+  try {
+    return window.localStorage.getItem(AUTO_ROTATION_STORAGE_KEY) !== 'false';
+  } catch (error) {
+    return true;
+  }
 }
 
 function eventsForQuarter(match, quarterNumber) {
@@ -271,6 +310,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
   const [fallbackText, setFallbackText] = useState('');
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('record');
   const [rotationScope, setRotationScope] = useState('completed');
+  const [autoRotationEnabled, setAutoRotationEnabledState] = useState(loadAutoRotationEnabled);
   const quarterAdvanceLock = useRef(false);
   const allPlayers = useMemo(() => [...players, ...match.temporaryPlayers], [players, match.temporaryPlayers]);
   const rotationPlayers = useMemo(() => sortScoreboardPlayers(allPlayers), [allPlayers]);
@@ -297,6 +337,15 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
   useEffect(() => {
     window.localStorage.setItem(EXTERNAL_STORAGE_KEY, JSON.stringify(match));
   }, [match]);
+
+  function setAutoRotationEnabled(enabled) {
+    setAutoRotationEnabledState(enabled);
+    try {
+      window.localStorage.setItem(AUTO_ROTATION_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch (error) {
+      // The current match remains usable when preference storage is unavailable.
+    }
+  }
 
   const updateTimer = useCallback((updater) => {
     setMatch((current) => ({
@@ -417,7 +466,62 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
 
       const attendees = allPlayers.filter((player) => isAttending(current.attendance[player.id])).map((player) => player.id);
       const quarters = [...current.quarters];
-      quarters[nextQuarter] = initializeQuarter(quarters[nextQuarter], attendees, quarters[currentProgress.activeQuarter]);
+      const existingTarget = quarters[nextQuarter];
+      let targetQuarter = initializeQuarter(existingTarget, attendees, quarters[currentProgress.activeQuarter]);
+      let rotationAutomation = normalizeRotationAutomation(current);
+
+      if (!rotationAutomation.teamSize && currentProgress.activeQuarter === 0) {
+        const format = detectExternalMatchFormat({ quarter: quarters[0], attendingIds: attendees });
+        rotationAutomation = {
+          ...rotationAutomation,
+          teamSize: format.valid ? format.teamSize : null,
+          formatMessage: format.message,
+        };
+      }
+
+      const assignments = { ...rotationAutomation.assignments };
+      const hasLegacyOrManualLineup = existingTarget.initialized && !existingTarget.lineupSource
+        ? true
+        : existingTarget.lineupSource === 'manual';
+      if (hasLegacyOrManualLineup) {
+        assignments[nextQuarter] = { status: 'protected', message: '기존에 직접 구성한 라인업을 유지했습니다.' };
+      } else if (!autoRotationEnabled) {
+        assignments[nextQuarter] = { status: 'disabled', message: '자동 로테이션이 꺼져 있습니다.' };
+      } else if (!rotationAutomation.teamSize) {
+        assignments[nextQuarter] = { status: 'unavailable', message: rotationAutomation.formatMessage || '경기 방식이 확정되지 않아 자동 배정을 적용하지 않았습니다.' };
+      } else {
+        const recommendation = recommendExternalRotation({
+          attendingIds: attendees,
+          teamSize: rotationAutomation.teamSize,
+          completedQuarters: quarters.slice(0, nextQuarter),
+          targetQuarter: nextQuarter,
+        });
+        if (recommendation.valid) {
+          const lineup = recommendationToLineup(recommendation, attendees);
+          targetQuarter = {
+            ...targetQuarter,
+            initialized: true,
+            lineup,
+            goalkeeperId: recommendation.goalkeeperId,
+            lineupRecorded: true,
+            lineupSource: 'auto',
+          };
+          assignments[nextQuarter] = {
+            status: 'applied',
+            teamSize: rotationAutomation.teamSize,
+            fieldIds: recommendation.fieldIds,
+            goalkeeperId: recommendation.goalkeeperId,
+            restIds: recommendation.restIds,
+            reasons: recommendation.reasons,
+            messages: recommendation.messages,
+            initialLineup: lineup,
+          };
+        } else {
+          assignments[nextQuarter] = { status: 'unavailable', message: recommendation.messages[0] };
+        }
+      }
+      quarters[nextQuarter] = targetQuarter;
+      rotationAutomation = { ...rotationAutomation, assignments };
       let timer = normalizeMatchTimer(current.timer, current.quarterCount);
       timer = pauseQuarterTimer(timer, currentProgress.activeQuarter);
       timer = pauseQuarterTimer(timer, nextQuarter);
@@ -427,6 +531,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
         quarters,
         timer,
         rotationProgress: { completedThrough: currentProgress.activeQuarter, activeQuarter: nextQuarter },
+        rotationAutomation,
       };
     });
     setRotationScope('completed');
@@ -448,6 +553,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
         ...quarter,
         lineup: { ...(quarter.lineup || {}), [playerId]: nextPlayed },
         lineupRecorded: true,
+        lineupSource: 'manual',
         goalkeeperId: !nextPlayed && quarter.goalkeeperId === playerId ? null : quarter.goalkeeperId,
       };
       return { ...current, quarters };
@@ -458,7 +564,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
     setMatch((current) => {
       const quarters = [...current.quarters];
       const quarter = quarters[current.currentQuarter];
-      quarters[current.currentQuarter] = { ...quarter, goalkeeperId: playerId || null };
+      quarters[current.currentQuarter] = { ...quarter, goalkeeperId: playerId || null, lineupRecorded: true, lineupSource: 'manual' };
       return { ...current, quarters };
     });
   }
@@ -495,7 +601,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
         if (goalkeeperId === playerId) goalkeeperId = null;
       }
 
-      quarters[index] = { ...quarter, lineup, goalkeeperId, lineupRecorded: true };
+      quarters[index] = { ...quarter, lineup, goalkeeperId, lineupRecorded: true, lineupSource: 'manual' };
       return { ...current, quarters };
     });
   }
@@ -711,6 +817,9 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
               onStatusChange={changeRotationStatus}
               playerMap={playerMap}
               quarters={match.quarters}
+              automation={normalizeRotationAutomation(match)}
+              autoRotationEnabled={autoRotationEnabled}
+              onAutoRotationChange={setAutoRotationEnabled}
             />
           )}
 
@@ -768,13 +877,40 @@ function RotationStatusEditor({ player, status, onChange }) {
   );
 }
 
-function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, includeCurrent, onScopeChange, onStatusChange, playerMap, quarters }) {
+function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, includeCurrent, onScopeChange, onStatusChange, playerMap, quarters, automation, autoRotationEnabled, onAutoRotationChange }) {
   const quarterIndexes = Array.from({ length: quarterCount }, (_, index) => index);
   const activeIndex = progress.activeQuarter;
   const activeLineup = Number.isInteger(activeIndex) ? quarters[activeIndex]?.lineup || {} : {};
   const plannedCount = Object.values(activeLineup).filter(Boolean).length;
   const plannedGoalkeeper = Number.isInteger(activeIndex) ? playerMap[quarters[activeIndex]?.goalkeeperId]?.name : null;
+  const plannedFieldCount = Math.max(0, plannedCount - Number(Boolean(plannedGoalkeeper)));
   const isViewingActualQuarter = currentQuarter === activeIndex;
+  const activeAssignment = Number.isInteger(activeIndex) ? automation.assignments?.[activeIndex] : null;
+  const automaticReasons = activeAssignment?.status === 'applied'
+    ? Object.entries(activeAssignment.reasons || {}).map(([playerId, detail]) => ({
+      playerId,
+      name: playerMap[playerId]?.name || playerId,
+      ...detail,
+    }))
+    : [];
+  const manualChanges = activeAssignment?.status === 'applied'
+    ? automaticReasons.filter(({ playerId, role }) => {
+      const currentRole = quarters[activeIndex]?.goalkeeperId === playerId
+        ? ROTATION_ROLE.GOALKEEPER
+        : quarters[activeIndex]?.lineup?.[playerId] === true
+          ? ROTATION_ROLE.FIELD
+          : ROTATION_ROLE.REST;
+      return currentRole !== role;
+    }).map(({ playerId, name, role }) => {
+      const currentRole = quarters[activeIndex]?.goalkeeperId === playerId
+        ? ROTATION_ROLE.GOALKEEPER
+        : quarters[activeIndex]?.lineup?.[playerId] === true
+          ? ROTATION_ROLE.FIELD
+          : ROTATION_ROLE.REST;
+      const labels = { field: '필드', goalkeeper: 'GK', rest: '휴식' };
+      return `${name}: ${labels[role]} → ${labels[currentRole]}`;
+    })
+    : [];
   const recommendations = [
     rotation.recommendations.rest.length
       ? <p className="rest" key="rest"><b>휴식 권장</b>{rotation.recommendations.rest.map((row) => row.player.name).join(', ')} <span>(4Q 이상 연속 필드)</span></p>
@@ -795,12 +931,17 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, i
       <header className="rotation-head">
         <div><span>ROTATION STATUS</span><h2>선수 로테이션 현황</h2></div>
         <div className="rotation-scope-panel">
+          <label className="auto-rotation-toggle">
+            <input type="checkbox" checked={autoRotationEnabled} onChange={(event) => onAutoRotationChange(event.target.checked)} />
+            <span>자동 로테이션 {autoRotationEnabled ? 'ON' : 'OFF'}</span>
+          </label>
           <div className="rotation-scope-toggle" aria-label="로테이션 집계 기준">
             <button type="button" className={!includeCurrent ? 'active' : ''} aria-pressed={!includeCurrent} onClick={() => onScopeChange(false)}>이전 Q까지</button>
             <button type="button" className={includeCurrent ? 'active' : ''} aria-pressed={includeCurrent} onClick={() => onScopeChange(true)} disabled={!Number.isInteger(activeIndex)}>현재 Q 포함</button>
           </div>
           <strong>{rotationBasisLabel(progress, includeCurrent)}</strong>
           {!isViewingActualQuarter && Number.isInteger(activeIndex) ? <small>실제 진행 {activeIndex + 1}Q · 현재 {currentQuarter + 1}Q 조회 중</small> : null}
+          {automation.teamSize ? <small>{automation.teamSize}대{automation.teamSize} 경기 방식</small> : null}
         </div>
       </header>
 
@@ -850,8 +991,30 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, i
           <span key={status}><RotationStatusCell status={status} />{ROTATION_CELL[status].label}</span>
         ))}
       </div>
-      {Number.isInteger(activeIndex) ? <div className="rotation-plan-note"><b>{activeIndex + 1}Q 출전 예정 {plannedCount}명 · GK {plannedGoalkeeper || '미지정'}</b><span>{activeIndex + 1}Q 셀을 터치하여 출전 선수 및 GK를 변경할 수 있습니다.</span></div> : null}
-      {recommendations.length ? <aside className="rotation-recommendations"><h3>현재 운영 참고 · {rotationBasisLabel(progress, includeCurrent)}</h3>{recommendations}</aside> : null}
+      {Number.isInteger(activeIndex) ? <div className="rotation-plan-note"><b>{automation.teamSize ? `${automation.teamSize}대${automation.teamSize} · ` : ''}{activeIndex + 1}Q 출전 예정 {plannedCount}명 · GK {plannedGoalkeeper || '미지정'} · 필드 {plannedFieldCount}명 · 휴식 {Math.max(0, rotation.attendingCount - plannedCount)}명</b><span>{activeIndex + 1}Q 셀을 터치하여 출전 선수 및 GK를 변경할 수 있습니다.</span></div> : null}
+      <div className="rotation-insights">
+        <aside className="rotation-auto-reasons">
+          <h3>{Number.isInteger(activeIndex) ? `${activeIndex + 1}Q 자동 로테이션 배정 사유` : '자동 로테이션'}</h3>
+          {!Number.isInteger(activeIndex) ? <p>진행 중인 쿼터가 없습니다.</p> : activeIndex === 0 && !activeAssignment ? <p>1Q는 직접 구성하는 쿼터입니다.</p> : null}
+          {activeAssignment?.status !== 'applied' && activeAssignment?.message ? <p>{activeAssignment.message}</p> : null}
+          {activeAssignment?.status === 'applied' ? (
+            <>
+              {manualChanges.length ? <p className="manual-change"><b>수동 수정됨</b> 아래 내용은 최초 자동 배정 기준입니다.<br />{manualChanges.join(', ')}</p> : <p className="auto-complete">자동 배정 완료 · 최초 추천과 현재 라인업이 일치합니다.</p>}
+              {[
+                [ROTATION_ROLE.FIELD, '필드 배정'],
+                [ROTATION_ROLE.GOALKEEPER, 'GK 배정'],
+                [ROTATION_ROLE.REST, '휴식 배정'],
+              ].map(([role, label]) => {
+                const rows = automaticReasons.filter((item) => item.role === role);
+                return rows.length ? <p key={role}><b>{label}</b>{rows.map((item) => `${item.name}: ${item.reason}`).join(' · ')}</p> : null;
+              })}
+              {(activeAssignment.messages || []).map((message) => <p className="auto-warning" key={message}>{message}</p>)}
+            </>
+          ) : null}
+          {!activeAssignment && activeIndex > 0 ? <p>저장된 자동 배정 사유가 없습니다.</p> : null}
+        </aside>
+        <aside className="rotation-recommendations"><h3>전체 로테이션 현황 · {rotationBasisLabel(progress, includeCurrent)}</h3>{recommendations.length ? recommendations : <p>현재 표시할 운영 권장 사항이 없습니다.</p>}</aside>
+      </div>
     </section>
   );
 }

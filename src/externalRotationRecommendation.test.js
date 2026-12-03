@@ -180,6 +180,92 @@ describe('external automatic rotation recommendation', () => {
     expect(stats.map((stat) => stat.restCount)).toEqual(Array(8).fill(2));
   });
 
+  test('prioritizes an inexperienced goalkeeper over an experienced player with a longer field streak', () => {
+    const players = ids(6);
+    const completed = [
+      quarter(['p1', 'p2', 'p3', 'p4', 'p5'], 'p6'),
+      quarter(['p1', 'p2', 'p3', 'p4', 'p6'], 'p5'),
+      quarter(['p1', 'p2', 'p3', 'p5', 'p6'], 'p4'),
+    ];
+    const result = recommendExternalRotation({
+      attendingIds: players,
+      teamSize: 6,
+      completedQuarters: completed,
+      targetQuarter: 3,
+    });
+
+    expect(['p1', 'p2', 'p3']).toContain(result.goalkeeperId);
+    expect(result.reasons[result.goalkeeperId].reason).toBe('GK 미경험 선수 우선 배정');
+  });
+
+  test('uses cumulative goalkeeper count before recent field workload', () => {
+    const players = ids(6);
+    const completed = [
+      quarter(['p2', 'p3', 'p4', 'p5', 'p6'], 'p1'),
+      quarter(['p1', 'p2', 'p3', 'p4', 'p6'], 'p5'),
+      quarter(['p1', 'p2', 'p3', 'p5', 'p6'], 'p4'),
+      quarter(['p1', 'p2', 'p4', 'p5', 'p6'], 'p3'),
+    ];
+    const result = recommendExternalRotation({
+      attendingIds: players,
+      teamSize: 6,
+      completedQuarters: completed,
+      targetQuarter: 4,
+    });
+
+    expect(result.goalkeeperId).toBe('p2');
+    expect(result.reasons.p2.reason).toBe('GK 미경험 선수 우선 배정');
+  });
+
+  test('avoids the previous goalkeeper when cumulative counts are equal', () => {
+    const players = ids(6);
+    const completed = [
+      quarter(['p2', 'p3', 'p4', 'p5', 'p6'], 'p1'),
+      quarter(['p1', 'p3', 'p4', 'p5', 'p6'], 'p2'),
+      quarter(['p1', 'p2', 'p4', 'p5', 'p6'], 'p3'),
+      quarter(['p1', 'p2', 'p3', 'p5', 'p6'], 'p4'),
+      quarter(['p1', 'p2', 'p3', 'p4', 'p6'], 'p5'),
+      quarter(['p1', 'p2', 'p3', 'p4', 'p5'], 'p6'),
+    ];
+    const result = recommendExternalRotation({
+      attendingIds: players,
+      teamSize: 6,
+      completedQuarters: completed,
+      targetQuarter: 6,
+    });
+
+    expect(result.goalkeeperId).not.toBe('p6');
+  });
+
+  test('reproduces the manual-change case and gives remaining quarters to inexperienced goalkeepers', () => {
+    const players = ids(8);
+    const completed = [
+      quarter(['p2', 'p3', 'p4', 'p5', 'p6'], 'p1'),
+      quarter(['p1', 'p2', 'p6', 'p7', 'p8'], 'p3'),
+      quarter(['p1', 'p2', 'p3', 'p5', 'p8'], 'p4'),
+      quarter(['p2', 'p3', 'p4', 'p6', 'p7'], 'p5'),
+      quarter(['p1', 'p3', 'p4', 'p5', 'p8'], 'p7'),
+      quarter(['p1', 'p2', 'p5', 'p6', 'p7'], 'p8'),
+    ];
+
+    [6, 7].forEach((targetQuarter) => {
+      const recommendation = recommendExternalRotation({
+        attendingIds: players,
+        teamSize: 6,
+        completedQuarters: completed,
+        targetQuarter,
+      });
+      expect(recommendation.valid).toBe(true);
+      completed.push(quarter(recommendation.fieldIds, recommendation.goalkeeperId));
+    });
+
+    expect(['p2', 'p6']).toContain(completed[6].goalkeeperId);
+    expect(['p2', 'p6']).toContain(completed[7].goalkeeperId);
+    expect(completed[7].goalkeeperId).not.toBe(completed[6].goalkeeperId);
+    const stats = buildRotationPlayerStats(players, completed);
+    expect(stats.map((stat) => stat.goalkeeperCount)).toEqual(Array(8).fill(1));
+  });
+
   test('uses the manually changed completed lineup for the following recommendation', () => {
     const players = ids(7);
     const opening = quarter(['p1', 'p2', 'p3', 'p4'], 'p5');

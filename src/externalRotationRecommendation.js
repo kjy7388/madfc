@@ -137,12 +137,15 @@ function scoreCandidate(stats, fieldSet, goalkeeperId) {
     extendedAppearanceRows.filter((row) => row.role !== ROTATION_ROLE.REST).length,
     -extendedAppearanceRows.filter((row) => row.role === ROTATION_ROLE.REST)
       .reduce((sum, row) => sum + row.consecutiveAppearances, 0),
-    previousGoalkeeper && previousGoalkeeper.role !== ROTATION_ROLE.FIELD ? 1 : 0,
-    goalkeeper?.previousRole === ROTATION_ROLE.GOALKEEPER ? 1 : 0,
-    goalkeeper?.previousRole !== ROTATION_ROLE.FIELD ? 1 : 0,
     fourQuarterAppearanceRows.filter((row) => row.role !== ROTATION_ROLE.REST).length,
     -fourQuarterAppearanceRows.filter((row) => row.role === ROTATION_ROLE.REST)
       .reduce((sum, row) => sum + row.consecutiveAppearances, 0),
+    goalkeeper?.goalkeeperCount ?? Number.MAX_SAFE_INTEGER,
+    goalkeeper?.previousRole === ROTATION_ROLE.GOALKEEPER ? 1 : 0,
+    -(goalkeeper?.consecutiveField || 0),
+    -(goalkeeper?.fieldCount || 0),
+    goalkeeper?.lastGoalkeeper ?? Number.MAX_SAFE_INTEGER,
+    previousGoalkeeper && previousGoalkeeper.role !== ROTATION_ROLE.FIELD ? 1 : 0,
     Math.max(...resulting.map((row) => row.nextConsecutiveField)),
     squareSum(resulting.map((row) => row.nextConsecutiveField)),
     spread(resulting.map((row) => row.nextGoalkeeper)),
@@ -163,7 +166,11 @@ function reasonFor(stat, role, minimums) {
     return '필드 인원 구성 및 누적 출전 균형';
   }
   if (role === ROTATION_ROLE.GOALKEEPER) {
-    if (stat.goalkeeperCount === 0) return 'GK 미경험 및 순환 배정';
+    if (stat.goalkeeperCount === 0) return 'GK 미경험 선수 우선 배정';
+    if (stat.goalkeeperCount === minimums.goalkeeper && stat.consecutiveField >= 2) {
+      return `GK 누적 횟수 동일 · 연속 필드 ${stat.consecutiveField}Q 후 GK 순환`;
+    }
+    if (stat.goalkeeperCount === minimums.goalkeeper) return 'GK 누적 출전 횟수 균형 고려';
     if (stat.consecutiveField >= 2) return `연속 필드 ${stat.consecutiveField}Q 후 GK 순환`;
     return '누적 GK 출전 횟수 균형';
   }
@@ -223,6 +230,7 @@ export function recommendExternalRotation({ attendingIds, teamSize, completedQua
   const restIds = playerIds.filter((id) => id !== best.goalkeeperId && !fieldSet.has(id));
   const minimums = {
     field: Math.min(...stats.map((stat) => stat.fieldCount)),
+    goalkeeper: Math.min(...stats.map((stat) => stat.goalkeeperCount)),
     rest: Math.min(...stats.map((stat) => stat.restCount)),
   };
   const reasons = Object.fromEntries(stats.map((stat) => {

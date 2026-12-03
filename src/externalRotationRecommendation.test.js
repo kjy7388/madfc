@@ -199,22 +199,24 @@ describe('external automatic rotation recommendation', () => {
   });
 
   test('uses cumulative goalkeeper count before recent field workload', () => {
-    const players = ids(6);
+    const players = ids(8);
     const completed = [
-      quarter(['p2', 'p3', 'p4', 'p5', 'p6'], 'p1'),
-      quarter(['p1', 'p2', 'p3', 'p4', 'p6'], 'p5'),
-      quarter(['p1', 'p2', 'p3', 'p5', 'p6'], 'p4'),
-      quarter(['p1', 'p2', 'p4', 'p5', 'p6'], 'p3'),
+      quarter(['p8', 'p3', 'p7', 'p4', 'p5'], 'p2'),
+      quarter(['p3', 'p7', 'p6', 'p8', 'p5'], 'p1'),
+      quarter(['p7', 'p6', 'p5', 'p4', 'p3'], 'p8'),
+      quarter(['p7', 'p5', 'p1', 'p8', 'p2'], 'p4'),
+      quarter(['p8', 'p1', 'p5', 'p2', 'p6'], 'p7'),
+      quarter(['p6', 'p2', 'p1', 'p8', 'p4'], 'p7'),
     ];
     const result = recommendExternalRotation({
       attendingIds: players,
       teamSize: 6,
       completedQuarters: completed,
-      targetQuarter: 4,
+      targetQuarter: 6,
     });
 
-    expect(result.goalkeeperId).toBe('p2');
-    expect(result.reasons.p2.reason).toBe('GK 미경험 선수 우선 배정');
+    expect(result.goalkeeperId).toBe('p6');
+    expect(result.reasons.p6.reason).toBe('GK 미경험 선수 우선 배정');
   });
 
   test('avoids the previous goalkeeper when cumulative counts are equal', () => {

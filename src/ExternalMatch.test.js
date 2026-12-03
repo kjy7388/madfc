@@ -74,6 +74,29 @@ test('copies lineup and goalkeeper only when entering a new quarter', () => {
   expect(within(getLineupRow('김장엽')).getByRole('checkbox')).toBeChecked();
 });
 
+test('shows field, goalkeeper and rest roles with a live lineup summary', () => {
+  configureAndStart();
+  const jangRow = getLineupRow('김장엽');
+  const parkRow = getLineupRow('박경민');
+
+  expect(jangRow).toHaveClass('is-rest');
+  expect(within(jangRow).getByText('휴식')).toBeInTheDocument();
+  expect(screen.getByLabelText('1Q 출전 인원 요약')).toHaveTextContent('0 / 2명 출전');
+  expect(screen.getByLabelText('1Q 출전 인원 요약')).toHaveTextContent('GK 0명 · 필드 0명 · 휴식 2명');
+
+  fireEvent.click(within(jangRow).getByRole('checkbox'));
+  fireEvent.click(within(parkRow).getByRole('checkbox'));
+  expect(jangRow).toHaveClass('is-field');
+  expect(within(jangRow).getByText('필드')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('골키퍼'), { target: { value: 'p1' } });
+  expect(jangRow).toHaveClass('is-goalkeeper');
+  expect(within(jangRow).getByText('GK')).toBeInTheDocument();
+  expect(parkRow).toHaveClass('is-field');
+  expect(screen.getByLabelText('1Q 출전 인원 요약')).toHaveTextContent('2 / 2명 출전');
+  expect(screen.getByLabelText('1Q 출전 인원 요약')).toHaveTextContent('GK 1명 · 필드 1명 · 휴식 0명');
+});
+
 test('calculates event stats, appearances, plus-minus and goalkeeper quarters', () => {
   const match = createInitialExternalMatch();
   match.opponent = '테스트 FC';

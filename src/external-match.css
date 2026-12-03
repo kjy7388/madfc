@@ -581,42 +581,88 @@ button.rotation-status {
 
 .external-lineup-list {
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  padding: 9px;
 }
 
 .external-lineup-row {
+  position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(70px, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  min-height: 54px;
-  padding: 5px 10px;
-  border-bottom: 1px solid rgba(43, 54, 80, 0.65);
+  grid-template-rows: auto auto auto;
+  place-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 78px;
+  padding: 9px 6px 7px;
+  border: 1px solid #465166;
+  border-radius: 9px;
+  background: #252e3d;
+  color: #d4dae4;
   cursor: pointer;
+  box-sizing: border-box;
+  text-align: center;
 }
 
-.external-lineup-row:last-child {
-  border-bottom: 0;
-}
+.external-lineup-row.is-field { border-color: #397ce0; background: #1d58ad; color: #fff; }
+.external-lineup-row.is-goalkeeper { border-color: #e0b83f; background: #765b10; color: #fff0a8; }
+.external-lineup-row.is-rest { border-color: #465166; background: #252e3d; color: #d4dae4; }
 
 .external-lineup-row input {
-  width: 22px;
-  height: 22px;
-  margin: auto;
-  accent-color: var(--blue);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
 }
 
-.external-lineup-row > span {
+.external-lineup-player {
+  display: block;
+  width: 100%;
   min-width: 0;
-  font-size: 0.86rem;
+  overflow: hidden;
+  font-size: 0.94rem;
+  font-weight: 950;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.external-lineup-role {
+  font-size: 0.68rem;
   font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.external-lineup-row.is-field .external-lineup-role { color: #cfe2ff; }
+.external-lineup-row.is-goalkeeper .external-lineup-role { color: #ffe477; }
+.external-lineup-row.is-rest .external-lineup-role { color: #aeb8c7; }
+
+.external-lineup-row:focus-within {
+  outline: 2px solid #dfe7f5;
+  outline-offset: 2px;
 }
 
 .external-lineup-row > em {
-  color: var(--muted);
-  font-size: 0.72rem;
+  color: currentColor;
+  font-size: 0.61rem;
   font-style: normal;
+  opacity: 0.78;
   white-space: nowrap;
 }
+
+.external-lineup-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(15, 23, 42, 0.62);
+}
+
+.external-lineup-summary strong { color: #fff; font-size: 0.78rem; }
+.external-lineup-summary span { color: #9db9e9; font-size: 0.68rem; font-weight: 800; text-align: right; }
 
 .external-goal-actions {
   display: grid;
@@ -825,7 +871,8 @@ button.rotation-status {
   .external-attendance-row { padding-block: 4px; }
   .external-quarter-control { padding-block: 5px; }
   .external-live-grid { gap: 8px; }
-  .external-lineup-row { min-height: 48px; padding-block: 2px; }
+  .external-lineup-list { gap: 5px; padding: 7px; }
+  .external-lineup-row { min-height: 70px; padding-block: 7px 5px; }
   .external-goal-actions { padding: 7px; }
   .external-goal-actions button { min-height: 48px; }
   .external-event-list { max-height: 360px; }
@@ -850,6 +897,7 @@ button.rotation-status {
 @media (max-width: 767px) {
   .external-setup-card { padding: 14px; }
   .external-live-grid { grid-template-columns: 1fr; }
+  .external-lineup-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .external-quarter-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .external-goal-actions { grid-template-columns: 1fr 1fr; }
   .external-goal-actions .undo-event-button { grid-column: 1 / -1; min-height: 44px; }
@@ -889,6 +937,8 @@ button.rotation-status {
   .external-info-grid { grid-template-columns: 1fr; }
   .external-info-grid.with-timer { grid-template-columns: 1fr; }
   .external-attendance-row { grid-template-columns: minmax(72px, 1fr) 104px 55px; gap: 4px; padding-inline: 6px; }
-  .external-lineup-row { grid-template-columns: 40px minmax(65px, 1fr) auto; padding-inline: 6px; }
+  .external-lineup-summary { align-items: start; padding-inline: 8px; }
+  .external-lineup-summary span { max-width: 58%; }
+  .external-lineup-row { min-height: 76px; padding-inline: 5px; }
   .external-event-row { grid-template-columns: 25px minmax(0, 1fr) 38px 38px; padding-inline: 6px; }
 }

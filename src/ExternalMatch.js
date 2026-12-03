@@ -325,6 +325,10 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
   const totals = getExternalTotals(match);
   const activeScore = getExternalQuarterScore(match, activeQuarter?.number || 1);
   const playerTotals = getExternalPlayerTotals(match, playerMap);
+  const activeLineupCount = activePlayerIds.filter((playerId) => activeQuarter?.lineup?.[playerId] === true).length;
+  const activeGoalkeeperCount = activeQuarter?.goalkeeperId && activeQuarter.lineup?.[activeQuarter.goalkeeperId] === true ? 1 : 0;
+  const activeFieldCount = Math.max(0, activeLineupCount - activeGoalkeeperCount);
+  const activeRestCount = Math.max(0, activePlayerIds.length - activeLineupCount);
   const rotationProgress = normalizeRotationProgress(match);
   const rotation = buildExternalRotation({
     players: rotationPlayers,
@@ -764,13 +768,22 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
                   {activePlayerIds.filter((playerId) => activeQuarter.lineup?.[playerId] === true).map((playerId) => <option value={playerId} key={playerId}>{playerMap[playerId]?.name}</option>)}
                 </select>
               </label>
+              <div className="external-lineup-summary" aria-label={`${activeQuarter.number}Q 출전 인원 요약`}>
+                <strong>{activeLineupCount} / {activePlayerIds.length}명 출전</strong>
+                <span>GK {activeGoalkeeperCount}명 · 필드 {activeFieldCount}명 · 휴식 {activeRestCount}명</span>
+              </div>
               <div className="external-lineup-list">
                 {activePlayerIds.map((playerId) => {
                   const row = playerTotals.find((item) => item.playerId === playerId) || { goals: 0, assists: 0 };
+                  const selected = activeQuarter.lineup?.[playerId] === true;
+                  const goalkeeper = selected && activeQuarter.goalkeeperId === playerId;
+                  const role = goalkeeper ? 'GK' : selected ? '필드' : '휴식';
+                  const roleClass = goalkeeper ? 'is-goalkeeper' : selected ? 'is-field' : 'is-rest';
                   return (
-                    <label className="external-lineup-row" key={playerId}>
-                      <input type="checkbox" checked={activeQuarter.lineup?.[playerId] === true} onChange={() => toggleLineup(playerId)} />
-                      <span>{playerMap[playerId]?.name}{playerMap[playerId]?.guest ? <small>용병</small> : null}</span>
+                    <label className={`external-lineup-row ${roleClass}`} key={playerId}>
+                      <input type="checkbox" checked={selected} onChange={() => toggleLineup(playerId)} aria-label={`${playerMap[playerId]?.name} 출전 선택`} />
+                      <span className="external-lineup-player">{playerMap[playerId]?.name}{playerMap[playerId]?.guest ? <small>용병</small> : null}</span>
+                      <b className="external-lineup-role">{role}</b>
                       <em>{row.goals}골 · {row.assists}도움</em>
                     </label>
                   );

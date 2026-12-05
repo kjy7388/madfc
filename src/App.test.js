@@ -62,25 +62,39 @@ test('renders the 2026-11-07 Samil FC detail and analysis', () => {
   expect(screen.getAllByText(/득실마진/).length).toBeGreaterThanOrEqual(7);
 });
 
+test('renders the 2026-12-04 Gamsa FC detail and analysis', () => {
+  render(<App />);
+
+  expect(screen.getByText('Mad FC vs 감사FC')).toBeInTheDocument();
+  expect(screen.getByText(/최종 스코어 32 : 14/)).toBeInTheDocument();
+  expect(screen.getAllByText(/GK ·/)).toHaveLength(8);
+
+  fireEvent.click(screen.getByRole('button', { name: '경기 분석' }));
+  expect(screen.getByText('12월 4일 감사FC전 총평')).toBeInTheDocument();
+  expect(screen.getByText('감사FC와의 다음 경기 운영 방향')).toBeInTheDocument();
+  expect(screen.getAllByText(/득실마진/).length).toBeGreaterThanOrEqual(7);
+});
+
 test('defaults match detail to the latest registered match', () => {
   render(<App />);
 
   const matchSelect = screen.getByLabelText('경기일정');
-  expect(matchSelect).toHaveValue('20261107');
-  expect(screen.getByText('Mad FC vs 삼일FC')).toBeInTheDocument();
+  expect(matchSelect).toHaveValue('20261204');
+  expect(screen.getByText('Mad FC vs 감사FC')).toBeInTheDocument();
 
   const optionValues = within(matchSelect)
     .getAllByRole('option')
     .map((option) => option.value);
-  expect(optionValues[0]).toBe('20261107');
+  expect(optionValues[0]).toBe('20261204');
 });
 
 test('shows up to five official recent matches from newest to oldest', () => {
   const { container } = render(<App />);
   const recentButtons = [...container.querySelectorAll('.mobile-recent-form .form-chip')];
 
-  expect(recentButtons).toHaveLength(4);
+  expect(recentButtons).toHaveLength(5);
   expect(recentButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    expect.stringContaining('12월 4일'),
     expect.stringContaining('11월 7일'),
     expect.stringContaining('10월 24일'),
     expect.stringContaining('10월 3일'),

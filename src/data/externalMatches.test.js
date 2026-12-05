@@ -11,6 +11,16 @@ const expectedStats = {
   조도연: { goals: 6, assists: 2, quarters: 6, plusMinus: 3, goalkeeperQuarters: 1 },
 };
 
+const expectedGamsaStats = {
+  고유순: { goals: 4, assists: 3, quarters: 6, plusMinus: 8, goalkeeperQuarters: 1, attendanceScore: 3 },
+  김장엽: { goals: 4, assists: 2, quarters: 5, plusMinus: 13, goalkeeperQuarters: 1, attendanceScore: 3 },
+  박경민: { goals: 5, assists: 3, quarters: 6, plusMinus: 15, goalkeeperQuarters: 1, attendanceScore: 3 },
+  유재홍: { goals: 4, assists: 3, quarters: 5, plusMinus: 9, goalkeeperQuarters: 2, attendanceScore: 1 },
+  전대영: { goals: 2, assists: 6, quarters: 6, plusMinus: 13, goalkeeperQuarters: 1, attendanceScore: 0 },
+  정연규: { goals: 4, assists: 1, quarters: 6, plusMinus: 16, goalkeeperQuarters: 1, attendanceScore: 0 },
+  황훈식: { goals: 9, assists: 6, quarters: 6, plusMinus: 16, goalkeeperQuarters: 1, attendanceScore: 0 },
+};
+
 test('2026-11-07 Samil FC match records are internally consistent', () => {
   const match = seasonData.matches.find((item) => item.id === '20261107');
   const playerMap = Object.fromEntries(seasonData.players.map((player) => [player.id, player]));
@@ -55,11 +65,11 @@ test('2026-11-07 Samil FC match records are internally consistent', () => {
 
 test('new external match updates official summary and keeps guest filtering data separate', () => {
   expect(buildSummary(seasonData)).toEqual({
-    matches: 4,
-    goalsFor: 65,
-    goalsAgainst: 51,
-    goalDiff: 14,
-    wins: 3,
+    matches: 5,
+    goalsFor: 97,
+    goalsAgainst: 65,
+    goalDiff: 32,
+    wins: 4,
     draws: 0,
     losses: 1,
   });
@@ -70,4 +80,107 @@ test('new external match updates official summary and keeps guest filtering data
   expect(rowsByName.이명건).toMatchObject({ guest: true, matches: 1, attendanceScore: 0, goals: 2, assists: 2, points: 4 });
   expect(rowsByName.전대영).toMatchObject({ id: 'p8', guest: true });
   expect(seasonData.players.filter((player) => player.name === '전대영')).toHaveLength(1);
+});
+
+test('2026-12-04 Gamsa FC match records and derived totals are internally consistent', () => {
+  const match = seasonData.matches.find((item) => item.id === '20261204');
+  const playerMap = Object.fromEntries(seasonData.players.map((player) => [player.id, player]));
+  const quarterTotals = match.quarters.reduce(
+    (totals, quarter) => ({ for: totals.for + quarter.for, against: totals.against + quarter.against }),
+    { for: 0, against: 0 },
+  );
+  const events = match.quarters.flatMap((quarter) => quarter.events);
+  const eventTotals = events.reduce(
+    (totals, event) => ({
+      goals: totals.goals + (event.type === 'goal' ? 1 : 0),
+      assists: totals.assists + (event.type === 'goal' && event.assist ? 1 : 0),
+      against: totals.against + (event.type === 'against' ? 1 : 0),
+    }),
+    { goals: 0, assists: 0, against: 0 },
+  );
+
+  expect(seasonData.matches.filter((item) => item.id === '20261204')).toHaveLength(1);
+  expect(match).toMatchObject({ date: '2026-12-04', venue: '마포', opponent: '감사FC', teamScore: 32, opponentScore: 14 });
+  expect(match.quarters.map((quarter) => [quarter.for, quarter.against])).toEqual([
+    [3, 2], [6, 0], [3, 3], [0, 3], [5, 1], [4, 2], [6, 1], [5, 2],
+  ]);
+  expect(quarterTotals).toEqual({ for: 32, against: 14 });
+  expect(eventTotals).toEqual({ goals: 32, assists: 24, against: 14 });
+  expect(events).toHaveLength(46);
+  expect(eventTotals.goals - eventTotals.assists).toBe(8);
+  expect(match.quarters.filter((quarter) => quarter.for > quarter.against)).toHaveLength(6);
+  expect(match.quarters.filter((quarter) => quarter.for === quarter.against)).toHaveLength(1);
+  expect(match.quarters.filter((quarter) => quarter.for < quarter.against)).toHaveLength(1);
+  expect(match.quarters.slice(0, 4).reduce((sum, quarter) => sum + quarter.for, 0)).toBe(12);
+  expect(match.quarters.slice(0, 4).reduce((sum, quarter) => sum + quarter.against, 0)).toBe(8);
+  expect(match.quarters.slice(4).reduce((sum, quarter) => sum + quarter.for, 0)).toBe(20);
+  expect(match.quarters.slice(4).reduce((sum, quarter) => sum + quarter.against, 0)).toBe(6);
+
+  let appearances = 0;
+  let goalkeeperAppearances = 0;
+  let plusMinusTotal = 0;
+  Object.entries(match.playerStats).forEach(([playerId, stat]) => {
+    const playerName = playerMap[playerId].name;
+    const expected = expectedGamsaStats[playerName];
+    const plusMinus = match.quarters.reduce(
+      (total, quarter, index) => total + (stat.appearances[index] ? quarter.for - quarter.against : 0),
+      0,
+    );
+    const eventGoals = events.filter((event) => event.type === 'goal' && event.scorer === playerName).length;
+    const eventAssists = events.filter((event) => event.type === 'goal' && event.assist === playerName).length;
+    const lineupAppearances = match.quarters.map((quarter) => quarter.players.includes(playerName));
+    const lineupGoalkeeperAppearances = match.quarters.map((quarter) => quarter.goalkeeper === playerName);
+    expect(stat).toMatchObject({ goals: expected.goals, assists: expected.assists, attendanceScore: expected.attendanceScore });
+    expect(stat.goals).toBe(eventGoals);
+    expect(stat.assists).toBe(eventAssists);
+    expect(stat.appearances).toEqual(lineupAppearances);
+    expect(stat.goalkeeperAppearances).toEqual(lineupGoalkeeperAppearances);
+    expect(stat.appearances.filter(Boolean)).toHaveLength(expected.quarters);
+    expect(stat.goalkeeperAppearances.filter(Boolean)).toHaveLength(expected.goalkeeperQuarters);
+    expect(plusMinus).toBe(expected.plusMinus);
+    appearances += stat.appearances.filter(Boolean).length;
+    goalkeeperAppearances += stat.goalkeeperAppearances.filter(Boolean).length;
+    plusMinusTotal += plusMinus;
+  });
+
+  expect(Object.values(match.playerStats).reduce((sum, stat) => sum + stat.goals, 0)).toBe(32);
+  expect(Object.values(match.playerStats).reduce((sum, stat) => sum + stat.assists, 0)).toBe(24);
+  expect(Object.values(match.playerStats).reduce((sum, stat) => sum + stat.goals + stat.assists, 0)).toBe(56);
+  expect(Object.values(match.playerStats).reduce((sum, stat) => sum + stat.attendanceScore, 0)).toBe(10);
+  expect(appearances).toBe(40);
+  expect(goalkeeperAppearances).toBe(8);
+  expect(appearances - goalkeeperAppearances).toBe(32);
+  expect((match.quarters.length * Object.keys(match.playerStats).length) - appearances).toBe(16);
+  expect(plusMinusTotal).toBe(90);
+  match.quarters.forEach((quarter) => {
+    expect(quarter.players).toHaveLength(5);
+    expect(quarter.players).toContain(quarter.goalkeeper);
+  });
+  expect(matchAnalyses[match.id].playerReviews).toHaveProperty('p12');
+  expect(matchAnalyses[match.id].nextMatchPlan.title).toBe('감사FC와의 다음 경기 운영 방향');
+});
+
+test('2026-12-04 match increments official and player cumulative records exactly once', () => {
+  const previousData = { ...seasonData, matches: seasonData.matches.filter((match) => match.id !== '20261204') };
+  const previousSummary = buildSummary(previousData);
+  const currentSummary = buildSummary(seasonData);
+  expect(currentSummary).toEqual({
+    matches: previousSummary.matches + 1,
+    goalsFor: previousSummary.goalsFor + 32,
+    goalsAgainst: previousSummary.goalsAgainst + 14,
+    goalDiff: previousSummary.goalDiff + 18,
+    wins: previousSummary.wins + 1,
+    draws: previousSummary.draws,
+    losses: previousSummary.losses,
+  });
+
+  const previousRows = Object.fromEntries(buildSeasonStats(previousData).map((row) => [row.name, row]));
+  const currentRows = Object.fromEntries(buildSeasonStats(seasonData).map((row) => [row.name, row]));
+  Object.entries(expectedGamsaStats).forEach(([name, expected]) => {
+    expect(currentRows[name].externalMatches - previousRows[name].externalMatches).toBe(1);
+    expect(currentRows[name].goals - previousRows[name].goals).toBe(expected.goals);
+    expect(currentRows[name].assists - previousRows[name].assists).toBe(expected.assists);
+    expect(currentRows[name].plusMinus - previousRows[name].plusMinus).toBe(expected.plusMinus);
+    expect(currentRows[name].externalAttendanceScore - previousRows[name].externalAttendanceScore).toBe(expected.attendanceScore);
+  });
 });

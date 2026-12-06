@@ -653,7 +653,7 @@ select {
 
 .rank-line {
   display: grid;
-  grid-template-columns: 26px 120px 1fr 44px;
+  grid-template-columns: 26px 120px minmax(0, 1fr) minmax(58px, max-content);
   gap: 10px;
   align-items: center;
   margin: 12px 0;
@@ -712,10 +712,13 @@ select {
 }
 
 .rank-line em {
+  min-width: max-content;
   color: var(--blue);
   font-style: normal;
   font-weight: 900;
+  justify-self: end;
   text-align: right;
+  white-space: nowrap;
 }
 
 .report-section {
@@ -1825,7 +1828,7 @@ tbody tr:hover {
   }
 
   .rank-line {
-    grid-template-columns: 24px minmax(70px, 90px) minmax(70px, 1fr) 38px;
+    grid-template-columns: 24px minmax(70px, 90px) minmax(0, 1fr) minmax(52px, max-content);
     gap: 7px;
     margin: 9px 0;
   }

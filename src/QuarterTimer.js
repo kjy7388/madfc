@@ -13,6 +13,7 @@ import {
   isTimerSoundEnabled,
   playTimerBuzzer,
   prepareTimerBuzzer,
+  recoverTimerBuzzer,
   setTimerSoundEnabled,
   stopTimerBuzzer,
 } from './timerBuzzer';
@@ -176,6 +177,18 @@ export default function QuarterTimer({ timer, quarterIndex, onChange, timerKey =
   }, [quarterIndex]);
 
   useEffect(() => () => stopTimerBuzzer(), []);
+
+  useEffect(() => {
+    const recoverAudio = () => {
+      if (document.visibilityState === 'visible') recoverTimerBuzzer();
+    };
+    document.addEventListener('visibilitychange', recoverAudio);
+    window.addEventListener('pageshow', recoverAudio);
+    return () => {
+      document.removeEventListener('visibilitychange', recoverAudio);
+      window.removeEventListener('pageshow', recoverAudio);
+    };
+  }, []);
 
   const urgency = remaining === 0
     ? 'is-ended'

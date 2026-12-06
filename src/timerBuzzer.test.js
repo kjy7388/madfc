@@ -3,21 +3,28 @@ import {
   isTimerSoundEnabled,
   playTimerBuzzer,
   prepareTimerBuzzer,
+  recoverTimerBuzzer,
   resetTimerBuzzerForTests,
   setTimerSoundEnabled,
   stopTimerBuzzer,
   TIMER_SOUND_STORAGE_KEY,
 } from './timerBuzzer';
 
-function createAudioContextMock() {
+function createAudioContextMock({ initialState = 'suspended', resumeRejects = false } = {}) {
   const sources = [];
   const gains = [];
+  const contexts = [];
   class AudioContextMock {
     constructor() {
       this.currentTime = 10;
       this.destination = {};
-      this.state = 'suspended';
-      this.resume = jest.fn(() => { this.state = 'running'; return Promise.resolve(); });
+      this.state = initialState;
+      this.resume = jest.fn(() => {
+        if (resumeRejects) return Promise.reject(new Error('resume blocked'));
+        this.state = 'running';
+        return Promise.resolve();
+      });
+      contexts.push(this);
     }
 
     createOscillator() {
@@ -47,7 +54,7 @@ function createAudioContextMock() {
       return gain;
     }
   }
-  return { AudioContextMock, sources, gains };
+  return { AudioContextMock, sources, gains, contexts };
 }
 
 describe('timer buzzer', () => {
@@ -109,5 +116,63 @@ describe('timer buzzer', () => {
     const soundingSources = window.__buzzerSources.slice(-2);
     stopTimerBuzzer();
     soundingSources.forEach((source) => expect(source.stop).toHaveBeenCalled());
+  });
+
+  test.each(['suspended', 'interrupted'])('resumes a %s context from the start-button preparation', async (state) => {
+    const { AudioContextMock, contexts } = createAudioContextMock({ initialState: state });
+    window.AudioContext = AudioContextMock;
+    resetTimerBuzzerForTests();
+
+    await expect(prepareTimerBuzzer()).resolves.toBe(true);
+    expect(contexts[0].resume).toHaveBeenCalledTimes(1);
+    expect(contexts[0].state).toBe('running');
+  });
+
+  test('recreates a context that iPadOS has closed', async () => {
+    const { AudioContextMock, contexts } = createAudioContextMock();
+    window.AudioContext = AudioContextMock;
+    resetTimerBuzzerForTests();
+
+    await prepareTimerBuzzer();
+    contexts[0].state = 'closed';
+    await expect(prepareTimerBuzzer()).resolves.toBe(true);
+    expect(contexts).toHaveLength(2);
+  });
+
+  test('keeps timer operation safe when resume is rejected', async () => {
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { AudioContextMock } = createAudioContextMock({ resumeRejects: true });
+    window.AudioContext = AudioContextMock;
+    resetTimerBuzzerForTests();
+
+    await expect(prepareTimerBuzzer()).resolves.toBe(false);
+    await expect(playTimerBuzzer()).resolves.toBe(false);
+    expect(warning).toHaveBeenCalled();
+    warning.mockRestore();
+  });
+
+  test('tries to recover an existing context on foreground return without sounding', async () => {
+    const { AudioContextMock, contexts, sources } = createAudioContextMock();
+    window.AudioContext = AudioContextMock;
+    resetTimerBuzzerForTests();
+    await prepareTimerBuzzer();
+    const sourceCount = sources.length;
+    contexts[0].state = 'interrupted';
+
+    await expect(recoverTimerBuzzer()).resolves.toBe(true);
+    expect(contexts[0].resume).toHaveBeenCalledTimes(2);
+    expect(sources).toHaveLength(sourceCount);
+  });
+
+  test('supports eight distinct quarter endings without sharing completion claims', async () => {
+    for (let quarter = 0; quarter < 8; quarter += 1) {
+      expect(claimTimerEnd(`external:${quarter}:${1000 + quarter}`)).toBe(true);
+      await expect(prepareTimerBuzzer()).resolves.toBe(true);
+      await expect(playTimerBuzzer()).resolves.toBe(true);
+      expect(claimTimerEnd(`external:${quarter}:${1000 + quarter}`)).toBe(false);
+    }
+
+    expect(window.__buzzerSources.filter((source) => source.type === 'sawtooth')).toHaveLength(8);
+    expect(window.__buzzerSources.filter((source) => source.type === 'square')).toHaveLength(8);
   });
 });

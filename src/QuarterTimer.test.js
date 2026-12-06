@@ -16,6 +16,7 @@ jest.mock('./timerBuzzer', () => {
     isTimerSoundEnabled: jest.fn(() => enabled),
     playTimerBuzzer: jest.fn(() => Promise.resolve(true)),
     prepareTimerBuzzer: jest.fn(() => Promise.resolve(true)),
+    recoverTimerBuzzer: jest.fn(() => Promise.resolve(true)),
     setTimerSoundEnabled: jest.fn((value) => { enabled = value; }),
     stopTimerBuzzer: jest.fn(),
     __resetMock: () => { enabled = true; claimed.clear(); },
@@ -235,5 +236,15 @@ describe('QuarterTimer rendering', () => {
     const callsBeforeUnmount = timerBuzzer.stopTimerBuzzer.mock.calls.length;
     unmount();
     expect(timerBuzzer.stopTimerBuzzer.mock.calls.length).toBeGreaterThan(callsBeforeUnmount);
+  });
+
+  test('checks audio recovery when the page becomes visible again', () => {
+    render(<TimerHarness initialTimer={pausedTimer(10)} />);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pageshow'));
+
+    expect(timerBuzzer.recoverTimerBuzzer).toHaveBeenCalledTimes(2);
+    expect(timerBuzzer.playTimerBuzzer).not.toHaveBeenCalled();
   });
 });

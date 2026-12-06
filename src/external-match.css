@@ -515,6 +515,7 @@ button.rotation-status {
 }
 
 .rotation-auto-reasons { grid-template-columns: 1fr; align-content: start; }
+.rotation-recommendations { grid-template-columns: 1fr; align-content: start; }
 .rotation-auto-reasons p { display: block; overflow-wrap: anywhere; }
 .rotation-auto-reasons p b { display: inline-block; margin-right: 6px; color: #9db9e9; }
 .rotation-auto-reasons .manual-change b { color: #ffad5c; }

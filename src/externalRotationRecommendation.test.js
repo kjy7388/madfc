@@ -16,6 +16,10 @@ function quarter(fieldIds, goalkeeperId) {
   };
 }
 
+function unavailableQuarter(fieldIds, goalkeeperId, unavailablePlayerIds) {
+  return { ...quarter(fieldIds, goalkeeperId), unavailablePlayerIds };
+}
+
 function roleOf(item, playerId) {
   if (item.goalkeeperId === playerId) return ROTATION_ROLE.GOALKEEPER;
   return item.lineup[playerId] ? ROTATION_ROLE.FIELD : ROTATION_ROLE.REST;
@@ -326,6 +330,70 @@ describe('external automatic rotation recommendation', () => {
     expect(roleOf(planned, 'p1')).toBe(ROTATION_ROLE.FIELD);
     expect(stats.p1.consecutiveAppearances).toBe(1);
     expect(stats.p7.consecutiveAppearances).toBe(0);
+  });
+
+  test('excludes unavailable quarters from every count and resets all streaks', () => {
+    const players = ids(7);
+    const completed = [
+      quarter(['p1', 'p2', 'p3', 'p4'], 'p5'),
+      quarter(['p2', 'p3', 'p4', 'p5'], 'p1'),
+      unavailableQuarter(['p2', 'p3', 'p4', 'p5'], 'p6', ['p1']),
+    ];
+    const stats = Object.fromEntries(buildRotationPlayerStats(players, completed).map((row) => [row.playerId, row]));
+
+    expect(stats.p1).toMatchObject({
+      history: [ROTATION_ROLE.FIELD, ROTATION_ROLE.GOALKEEPER, ROTATION_ROLE.UNAVAILABLE],
+      fieldCount: 1,
+      goalkeeperCount: 1,
+      restCount: 0,
+      availableCount: 2,
+      unavailableCount: 1,
+      consecutiveAppearances: 0,
+      consecutiveField: 0,
+      consecutiveGoalkeeper: 0,
+      consecutiveRest: 0,
+    });
+  });
+
+  test('never assigns a player unavailable for the target quarter', () => {
+    const players = ids(8);
+    const result = recommendExternalRotation({
+      attendingIds: players,
+      teamSize: 6,
+      completedQuarters: [quarter(['p1', 'p2', 'p3', 'p4', 'p5'], 'p6')],
+      targetQuarter: 1,
+      unavailablePlayerIds: ['p7'],
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.unavailableIds).toEqual(['p7']);
+    expect([...result.fieldIds, result.goalkeeperId, ...result.restIds]).not.toContain('p7');
+  });
+
+  test('fails safely instead of assigning unavailable players when too few are available', () => {
+    const result = recommendExternalRotation({
+      attendingIds: ids(7),
+      teamSize: 6,
+      completedQuarters: [quarter(['p1', 'p2', 'p3', 'p4', 'p5'], 'p6')],
+      targetQuarter: 1,
+      unavailablePlayerIds: ['p6', 'p7'],
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.messages[0]).toMatch(/적습니다/);
+  });
+
+  test('keeps completed records valid after a player is removed from current attendance', () => {
+    const result = recommendExternalRotation({
+      attendingIds: ids(7).slice(0, 6),
+      knownPlayerIds: ids(7),
+      teamSize: 6,
+      completedQuarters: [quarter(['p1', 'p2', 'p3', 'p4', 'p5'], 'p7')],
+      targetQuarter: 1,
+    });
+
+    expect(result.valid).toBe(true);
+    expect([...result.fieldIds, result.goalkeeperId]).not.toContain('p7');
   });
 
   test('uses a four-quarter appearance streak as a secondary rest preference', () => {

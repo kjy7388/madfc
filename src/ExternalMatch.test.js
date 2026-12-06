@@ -353,6 +353,56 @@ describe('automatic external rotation workflow', () => {
     });
   });
 
+  test('carries an unavailable player only on actual quarter advance and excludes them from rotation', async () => {
+    storePlayingMatch();
+    render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '선수1 현재 쿼터 출전 상태 변경' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '불참' }));
+
+    const attendanceSummary = screen.getByText('현재 참석').closest('p');
+    expect(within(attendanceSummary).getByText('7명')).toBeInTheDocument();
+    expect(within(attendanceSummary).getByText('전체 8명 · 불참 1명')).toBeInTheDocument();
+    expect(within(screen.getByText('현재 참석').closest('.rotation-summary')).getByText('GK 미경험').closest('p')).toHaveTextContent('0명');
+
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    expect(within(screen.getByText('현재 참석').closest('.rotation-summary')).getByText('GK 미경험').closest('p')).toHaveTextContent('6명');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.quarters[0].unavailablePlayerIds).toEqual(['r1']);
+      expect(saved.quarters[1].unavailablePlayerIds).toEqual(['r1']);
+      expect(saved.quarters[1].lineup.r1).toBe(false);
+      expect(saved.rotationAutomation.assignments[1].unavailableIds).toEqual(['r1']);
+    });
+    expect(screen.getAllByTitle('불참 예정').length).toBeGreaterThan(0);
+  });
+
+  test('keeps a manually prepared future quarter instead of overwriting it with unavailable carryover', async () => {
+    const manualLineup = Object.fromEntries(rotationPlayers.map((player, index) => [player.id, index >= 2]));
+    storePlayingMatch({
+      initialized: true,
+      lineupRecorded: true,
+      lineupSource: 'manual',
+      lineup: manualLineup,
+      goalkeeperId: 'r8',
+      unavailablePlayerIds: [],
+    });
+    render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '선수1 현재 쿼터 출전 상태 변경' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '불참' }));
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.rotationAutomation.assignments[1].status).toBe('protected');
+      expect(saved.quarters[1].lineup).toEqual(manualLineup);
+      expect(saved.quarters[1].unavailablePlayerIds).toEqual([]);
+    });
+  });
+
   test('keeps the legacy copied lineup when automatic rotation is off', async () => {
     storePlayingMatch();
     window.localStorage.setItem(AUTO_ROTATION_STORAGE_KEY, 'false');
@@ -367,6 +417,35 @@ describe('automatic external rotation workflow', () => {
       expect(saved.rotationAutomation.assignments[1].status).toBe('disabled');
       expect(saved.quarters[1].goalkeeperId).toBe('r6');
       expect(saved.quarters[1].lineupSource).toBe('copied');
+    });
+  });
+
+  test('carries unavailable state while automation is off and resumes rotation after release', async () => {
+    storePlayingMatch();
+    window.localStorage.setItem(AUTO_ROTATION_STORAGE_KEY, 'false');
+    render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(screen.getByRole('button', { name: '로테이션 현황' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '선수1 현재 쿼터 출전 상태 변경' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '불참' }));
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.quarters[1].unavailablePlayerIds).toEqual(['r1']);
+      expect(saved.rotationAutomation.assignments[1].status).toBe('disabled');
+    });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /자동 로테이션/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: '선수1 현재 쿼터 출전 상태 변경' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '필드 출전' }));
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+    fireEvent.click(screen.getByRole('button', { name: '다음 Q' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.quarters[1].unavailablePlayerIds).toEqual([]);
+      expect(saved.quarters[2].unavailablePlayerIds).toEqual([]);
+      expect(saved.rotationAutomation.assignments[2].status).toBe('applied');
     });
   });
 

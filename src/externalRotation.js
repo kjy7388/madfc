@@ -2,6 +2,8 @@ export const ROTATION_STATUS = {
   FIELD: 'field',
   GOALKEEPER: 'goalkeeper',
   REST: 'rest',
+  UNAVAILABLE: 'unavailable',
+  PLANNED_UNAVAILABLE: 'planned-unavailable',
   PLANNED: 'planned',
   PLANNED_GOALKEEPER: 'planned-goalkeeper',
   PLANNED_REST: 'planned-rest',
@@ -35,6 +37,12 @@ function countTrailing(statuses, predicate) {
 }
 
 function statusForQuarter(quarter, playerId, index, progress) {
+  const unavailable = (quarter?.unavailablePlayerIds || []).map(String).includes(String(playerId));
+  if (unavailable) {
+    return index <= progress.completedThrough
+      ? ROTATION_STATUS.UNAVAILABLE
+      : ROTATION_STATUS.PLANNED_UNAVAILABLE;
+  }
   const selected = quarter?.lineup?.[playerId] === true;
   if (index <= progress.completedThrough) {
     if (!selected) return ROTATION_STATUS.REST;
@@ -58,14 +66,27 @@ function actualStatus(status) {
   if (status === ROTATION_STATUS.PLANNED) return ROTATION_STATUS.FIELD;
   if (status === ROTATION_STATUS.PLANNED_GOALKEEPER) return ROTATION_STATUS.GOALKEEPER;
   if (status === ROTATION_STATUS.PLANNED_REST) return ROTATION_STATUS.REST;
+  if (status === ROTATION_STATUS.PLANNED_UNAVAILABLE) return ROTATION_STATUS.UNAVAILABLE;
   return status;
 }
 
-export function buildExternalRotation({ players, attendance, quarters, progress, includeCurrent = false }) {
+export function buildExternalRotation({
+  players,
+  attendance,
+  quarters,
+  progress,
+  includeCurrent = false,
+  displayQuarterIndex = progress?.activeQuarter,
+}) {
   const attendingPlayers = players.filter((player) =>
     ['present', 'changed', 'late'].includes(attendance?.[player.id])
   );
   const normalizedProgress = progress || { completedThrough: -1, activeQuarter: null };
+  const displayUnavailableIds = new Set(
+    Number.isInteger(displayQuarterIndex)
+      ? (quarters[displayQuarterIndex]?.unavailablePlayerIds || []).map(String)
+      : []
+  );
   const actualQuarterIndexes = quarters
     .map((_, index) => index)
     .filter((index) =>
@@ -83,6 +104,8 @@ export function buildExternalRotation({ players, attendance, quarters, progress,
     ).length;
     const goalkeeper = actualHistory.filter((status) => status === ROTATION_STATUS.GOALKEEPER).length;
     const field = appearances - goalkeeper;
+    const unavailable = actualHistory.filter((status) => status === ROTATION_STATUS.UNAVAILABLE).length;
+    const available = actualHistory.length - unavailable;
 
     return {
       player,
@@ -90,6 +113,9 @@ export function buildExternalRotation({ players, attendance, quarters, progress,
       appearances,
       field,
       goalkeeper,
+      unavailable,
+      available,
+      currentlyAvailable: !displayUnavailableIds.has(String(player.id)),
       consecutiveAppearances: countTrailing(
         actualHistory,
         (status) => status === ROTATION_STATUS.FIELD || status === ROTATION_STATUS.GOALKEEPER
@@ -101,22 +127,27 @@ export function buildExternalRotation({ players, attendance, quarters, progress,
 
   const totalAppearances = rows.reduce((sum, row) => sum + row.appearances, 0);
   const averageAppearances = rows.length ? totalAppearances / rows.length : 0;
+  const currentlyAvailableRows = rows.filter((row) => row.currentlyAvailable);
 
   const hasActualQuarters = actualQuarterIndexes.length > 0;
   return {
     rows,
     attendingCount: rows.length,
+    currentAttendingCount: currentlyAvailableRows.length,
+    currentUnavailableCount: rows.length - currentlyAvailableRows.length,
     averageAppearances,
-    goalkeeperUnexperienced: hasActualQuarters ? rows.filter((row) => row.goalkeeper === 0).length : 0,
+    goalkeeperUnexperienced: hasActualQuarters
+      ? currentlyAvailableRows.filter((row) => row.goalkeeper === 0).length
+      : 0,
     actualQuarterIndexes,
     recommendations: {
       rest: hasActualQuarters ? rows.filter((row) => row.consecutiveField >= 4) : [],
       caution: hasActualQuarters ? rows.filter((row) => row.consecutiveField === 3) : [],
-      play: hasActualQuarters ? rows.filter((row) =>
+      play: hasActualQuarters ? currentlyAvailableRows.filter((row) =>
         row.consecutiveField < 3 &&
         (row.consecutiveRest >= 2 || (averageAppearances >= 1 && row.appearances <= averageAppearances - 1))
       ) : [],
-      goalkeeper: hasActualQuarters ? rows.filter((row) => row.goalkeeper === 0) : [],
+      goalkeeper: hasActualQuarters ? currentlyAvailableRows.filter((row) => row.goalkeeper === 0) : [],
     },
   };
 }

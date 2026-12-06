@@ -318,6 +318,7 @@
 
 .rotation-summary span { color: var(--muted); font-size: 0.68rem; }
 .rotation-summary b { color: #fff; font-size: 0.86rem; }
+.rotation-summary small { color: #d99aa2; font-size: 0.6rem; white-space: nowrap; }
 
 .rotation-table-wrap {
   min-width: 0;
@@ -394,9 +395,11 @@
 .rotation-status.field { border-color: #397ce0; background: #286ddd; color: #fff; }
 .rotation-status.goalkeeper { border-color: #d6af36; background: #8a6b13; color: #fff3bd; }
 .rotation-status.rest { background: #30394a; color: #c3cad5; }
+.rotation-status.unavailable { border-color: #a94a54; background: #5e2b32; color: #ffb8bf; }
 .rotation-status.planned { border-style: dashed; border-color: #65a5ff; background: rgba(63, 134, 255, 0.1); color: #9fc0ff; }
 .rotation-status.planned-goalkeeper { border-style: dashed; border-color: #d6af36; background: rgba(138, 107, 19, 0.18); color: #ffe58e; }
 .rotation-status.planned-rest { border-style: dashed; border-color: #596579; background: rgba(48, 57, 74, 0.22); color: #aeb8c7; }
+.rotation-status.planned-unavailable { border-style: dashed; border-color: #a94a54; background: rgba(94, 43, 50, 0.22); color: #e99da6; }
 .rotation-status.current { box-shadow: 0 0 0 2px rgba(223, 231, 245, 0.75); }
 
 .rotation-status-editor {
@@ -607,6 +610,7 @@ button.rotation-status {
 .external-lineup-row.is-field { border-color: #397ce0; background: #1d58ad; color: #fff; }
 .external-lineup-row.is-goalkeeper { border-color: #e0b83f; background: #765b10; color: #fff0a8; }
 .external-lineup-row.is-rest { border-color: #465166; background: #252e3d; color: #d4dae4; }
+.external-lineup-row.is-unavailable { border-color: #8f424b; background: #3e252c; color: #efb2b9; }
 
 .external-lineup-row input {
   position: absolute;
@@ -637,6 +641,7 @@ button.rotation-status {
 .external-lineup-row.is-field .external-lineup-role { color: #cfe2ff; }
 .external-lineup-row.is-goalkeeper .external-lineup-role { color: #ffe477; }
 .external-lineup-row.is-rest .external-lineup-role { color: #aeb8c7; }
+.external-lineup-row.is-unavailable .external-lineup-role { color: #f0a4ad; }
 
 .external-lineup-row:focus-within {
   outline: 2px solid #dfe7f5;

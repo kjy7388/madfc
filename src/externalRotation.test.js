@@ -10,8 +10,9 @@ const player = { id: 'p1', name: '테스트 선수' };
 function rotationFor(statuses) {
   const quarters = statuses.map((status, index) => ({
     number: index + 1,
-    lineup: { p1: status !== 'rest' },
+    lineup: { p1: status !== 'rest' && status !== 'unavailable' },
     goalkeeperId: status === 'goalkeeper' ? 'p1' : null,
+    unavailablePlayerIds: status === 'unavailable' ? ['p1'] : [],
   }));
   return buildExternalRotation({
     players: [player],
@@ -27,6 +28,7 @@ test.each([
   [['field', 'rest', 'field', 'field'], { appearances: 3, field: 3, goalkeeper: 0, consecutiveAppearances: 2, consecutiveField: 2, consecutiveRest: 0 }],
   [['field', 'field', 'rest', 'rest'], { appearances: 2, field: 2, goalkeeper: 0, consecutiveAppearances: 0, consecutiveField: 0, consecutiveRest: 2 }],
   [['field', 'field', 'field', 'goalkeeper'], { appearances: 4, field: 3, goalkeeper: 1, consecutiveAppearances: 4, consecutiveField: 0, consecutiveRest: 0 }],
+  [['field', 'goalkeeper', 'unavailable'], { appearances: 2, field: 1, goalkeeper: 1, available: 2, unavailable: 1, consecutiveAppearances: 0, consecutiveField: 0, consecutiveRest: 0 }],
 ])('calculates rotation streaks for %j', (statuses, expected) => {
   expect(rotationFor(statuses)).toMatchObject(expected);
 });
@@ -92,6 +94,67 @@ test('applies the same completed or expected boundary to every metric', () => {
   expect(expected.rows[1]).toMatchObject({ appearances: 1, field: 0, goalkeeper: 1, consecutiveRest: 0 });
   expect(expected.averageAppearances).toBe(2);
   expect(expected.goalkeeperUnexperienced).toBe(0);
+});
+
+test('excludes only the displayed-quarter unavailable players from operational guidance', () => {
+  const secondPlayer = { id: 'p2', name: '두 번째 선수' };
+  const input = {
+    players: [player, secondPlayer],
+    attendance: { p1: 'present', p2: 'present' },
+    quarters: [
+      { lineup: { p1: false, p2: true }, goalkeeperId: 'p2', unavailablePlayerIds: [] },
+      { lineup: { p1: false, p2: true }, goalkeeperId: 'p2', unavailablePlayerIds: [] },
+      { lineup: { p1: false, p2: true }, goalkeeperId: 'p2', unavailablePlayerIds: ['p1'] },
+    ],
+    progress: { completedThrough: 1, activeQuarter: 2 },
+    displayQuarterIndex: 2,
+  };
+
+  const unavailable = buildExternalRotation(input);
+  expect(unavailable).toMatchObject({
+    attendingCount: 2,
+    currentAttendingCount: 1,
+    currentUnavailableCount: 1,
+    goalkeeperUnexperienced: 0,
+  });
+  expect(unavailable.recommendations.play.map((row) => row.player.id)).not.toContain('p1');
+  expect(unavailable.recommendations.goalkeeper.map((row) => row.player.id)).not.toContain('p1');
+
+  const released = buildExternalRotation({
+    ...input,
+    quarters: [input.quarters[0], input.quarters[1], { ...input.quarters[2], unavailablePlayerIds: [] }],
+  });
+  expect(released).toMatchObject({
+    currentAttendingCount: 2,
+    currentUnavailableCount: 0,
+    goalkeeperUnexperienced: 1,
+  });
+  expect(released.recommendations.play.map((row) => row.player.id)).toContain('p1');
+  expect(released.recommendations.goalkeeper.map((row) => row.player.id)).toContain('p1');
+  expect(released.averageAppearances).toBe(unavailable.averageAppearances);
+});
+
+test('uses the viewed quarter for availability without changing the current-included GK boundary', () => {
+  const secondPlayer = { id: 'p2', name: '두 번째 선수' };
+  const input = {
+    players: [player, secondPlayer],
+    attendance: { p1: 'present', p2: 'present' },
+    quarters: [
+      { lineup: { p1: false, p2: true }, goalkeeperId: 'p2', unavailablePlayerIds: ['p1'] },
+      { lineup: { p1: true, p2: true }, goalkeeperId: 'p1', unavailablePlayerIds: [] },
+    ],
+    progress: { completedThrough: 0, activeQuarter: 1 },
+    includeCurrent: true,
+  };
+
+  const viewingPrevious = buildExternalRotation({ ...input, displayQuarterIndex: 0 });
+  expect(viewingPrevious.currentAttendingCount).toBe(1);
+  expect(viewingPrevious.goalkeeperUnexperienced).toBe(0);
+  expect(viewingPrevious.rows.find((row) => row.player.id === 'p1').goalkeeper).toBe(1);
+
+  const viewingCurrent = buildExternalRotation({ ...input, displayQuarterIndex: 1 });
+  expect(viewingCurrent.currentAttendingCount).toBe(2);
+  expect(viewingCurrent.goalkeeperUnexperienced).toBe(0);
 });
 
 test('describes completed and expected rotation scopes without changing progress', () => {

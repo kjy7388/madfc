@@ -1,10 +1,19 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import App from './App';
+import App, { buildSeasonStats, buildSummary, seasonData } from './App';
+import { ALL_SEASONS, SEASON_STORAGE_KEY, filterMatchesBySeason } from './seasonUtils';
+
+beforeEach(() => {
+  window.localStorage.removeItem(SEASON_STORAGE_KEY);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 test('renders the Mad FC report page', () => {
   render(<App />);
   expect(screen.getByRole('img', { name: /Mad FC/i })).toBeInTheDocument();
-  expect(screen.getByText('전체 누적 스탯')).toBeInTheDocument();
+  expect(screen.getByText('2026 시즌 누적 스탯')).toBeInTheDocument();
 });
 
 test('renders collapsible internal match team reviews', () => {
@@ -100,4 +109,86 @@ test('shows up to five official recent matches from newest to oldest', () => {
     expect.stringContaining('10월 3일'),
     expect.stringContaining('9월 5일'),
   ]);
+});
+
+test('offers the current season and all-time view from one common selector', () => {
+  jest.useFakeTimers().setSystemTime(new Date('2026-12-06T03:00:00.000Z'));
+  render(<App />);
+
+  const selector = screen.getByLabelText('시즌 선택');
+  expect(within(selector).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    '2026 시즌',
+    '전체 누적',
+  ]);
+
+  fireEvent.change(selector, { target: { value: ALL_SEASONS } });
+  expect(selector).toHaveValue(ALL_SEASONS);
+  expect(screen.getByText('전체 누적 스탯')).toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test('shows a safe empty state when a new Korean season has no matches yet', () => {
+  jest.useFakeTimers().setSystemTime(new Date('2026-12-31T15:00:00.000Z'));
+  render(<App />);
+
+  expect(screen.getByLabelText('시즌 선택')).toHaveValue('2027');
+  expect(screen.getAllByText('아직 등록된 경기 기록이 없습니다.').length).toBeGreaterThan(0);
+  expect(screen.getByText('아직 등록된 득점 기록이 없습니다.')).toBeInTheDocument();
+  expect(screen.queryByText(/NaN|Infinity|undefined/)).not.toBeInTheDocument();
+  jest.useRealTimers();
+});
+
+test('keeps the existing 2026 aggregates identical to the unfiltered source data', () => {
+  const filteredData = {
+    ...seasonData,
+    matches: filterMatchesBySeason(seasonData.matches, 2026),
+  };
+
+  expect(filteredData.matches).toHaveLength(seasonData.matches.length);
+  expect(buildSummary(filteredData)).toEqual(buildSummary(seasonData));
+  expect(buildSeasonStats(filteredData)).toEqual(buildSeasonStats(seasonData));
+});
+
+test('preserves the established 2026 official match summary', () => {
+  const filteredData = {
+    ...seasonData,
+    matches: filterMatchesBySeason(seasonData.matches, 2026),
+  };
+
+  expect(buildSummary(filteredData)).toEqual({
+    matches: 5,
+    goalsFor: 97,
+    goalsAgainst: 65,
+    goalDiff: 32,
+    wins: 4,
+    draws: 0,
+    losses: 1,
+  });
+});
+
+test('keeps official and internal match policies separate across multiple seasons', () => {
+  const official = seasonData.matches.find((match) => match.matchType !== 'internal');
+  const internal = seasonData.matches.find((match) => match.matchType === 'internal');
+  const mixedData = {
+    ...seasonData,
+    matches: [
+      { ...official, id: 'official-2026', date: '2026-06-01' },
+      { ...official, id: 'official-2027', date: '2027-06-01' },
+      { ...internal, id: 'internal-2027', date: '2027-07-01' },
+    ],
+  };
+  const season2027 = {
+    ...mixedData,
+    matches: filterMatchesBySeason(mixedData.matches, 2027, 2027),
+  };
+  const allSeasons = {
+    ...mixedData,
+    matches: filterMatchesBySeason(mixedData.matches, ALL_SEASONS, 2027),
+  };
+
+  expect(season2027.matches.map((match) => match.id)).toEqual(['official-2027', 'internal-2027']);
+  expect(buildSummary(season2027).matches).toBe(1);
+  expect(buildSummary(allSeasons).matches).toBe(2);
+  expect(buildSeasonStats(season2027).some((row) => row.internalMatches > 0)).toBe(true);
+  expect(buildSeasonStats(season2027).some((row) => row.externalMatches > 0)).toBe(true);
 });

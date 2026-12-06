@@ -276,6 +276,54 @@ select {
   padding: 8px 12px;
 }
 
+.season-selector {
+  display: grid;
+  gap: 4px;
+  width: 170px;
+}
+
+.season-selector > span {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+  text-align: right;
+}
+
+.season-selector select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 34px 0 12px;
+  border: 1px solid rgba(63, 134, 255, 0.45);
+  border-radius: 10px;
+  background: #111827;
+  color: #dbe8ff;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 900;
+  outline: none;
+}
+
+.season-selector select:focus-visible {
+  border-color: #8bb7ff;
+  box-shadow: 0 0 0 3px rgba(63, 134, 255, 0.15);
+}
+
+.season-empty {
+  width: 100%;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.match-empty {
+  padding: 20px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  text-align: center;
+}
+
 .download-button {
   border: 1px solid rgba(63, 134, 255, 0.55);
   border-radius: 12px;
@@ -1642,6 +1690,21 @@ tbody tr:hover {
     justify-content: space-between;
     gap: 6px;
     width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .season-selector {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .season-selector > span {
+    text-align: left;
+  }
+
+  .download-button,
+  .internal-match-link {
+    flex: 1 1 calc(50% - 3px);
   }
 
   .season-badge {

@@ -5,6 +5,16 @@ import madfcWordmark from './assets/images/madfc-wordmark.png';
 import matchAnalyses from './data/playerReviews';
 import internalMatches from './data/internalMatches';
 import Scoreboard from './Scoreboard';
+import {
+  ALL_SEASONS,
+  SEASON_STORAGE_KEY,
+  buildSeasonOptions,
+  filterMatchesBySeason,
+  formatSeasonLabel,
+  getKoreanSeasonYear,
+  restoreSeasonSelection,
+  serializeSeasonSelection,
+} from './seasonUtils';
 import './index.css';
 
 export const seasonData = {
@@ -184,7 +194,18 @@ function App() {
   const reportRef = useRef(null);
   const matchSectionRef = useRef(null);
   const [isDownloading, setIsDownloading] = useState(false);
-  const data = seasonData;
+  const sourceData = seasonData;
+  const currentSeason = getKoreanSeasonYear();
+  const seasonOptions = buildSeasonOptions(sourceData.matches, currentSeason);
+  const [selectedSeason, setSelectedSeason] = useState(() => restoreSeasonSelection(
+    window.localStorage.getItem(SEASON_STORAGE_KEY),
+    seasonOptions,
+    currentSeason,
+  ));
+  const data = {
+    ...sourceData,
+    matches: filterMatchesBySeason(sourceData.matches, selectedSeason, currentSeason),
+  };
   const officialMatches = data.matches.filter((match) => !isInternalMatch(match));
   const matchesNewestFirst = [...officialMatches].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const allMatchesNewestFirst = [...data.matches].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
@@ -196,7 +217,7 @@ function App() {
   const [activeMatchTab, setActiveMatchTab] = useState('summary');
   const [selectedPlayerId, setSelectedPlayerId] = useState(null);
   const [isStatsInfoOpen, setIsStatsInfoOpen] = useState(false);
-  const selectedMatch = data.matches.find((match) => match.id === selectedMatchId) ?? allMatchesNewestFirst[0];
+  const selectedMatch = data.matches.find((match) => match.id === selectedMatchId) ?? allMatchesNewestFirst[0] ?? null;
   const seasonRows = buildSeasonStats(data);
   const selectedPlayerDetail = selectedPlayerId ? buildPlayerDetail(data, seasonRows, selectedPlayerId) : null;
   const visibleSeasonRows = includeGuests ? seasonRows : seasonRows.filter((row) => !row.guest);
@@ -206,7 +227,7 @@ function App() {
   const selectedRecentMatch = displayedRecentMatches.find((match) => match.id === selectedRecentMatchId) ?? displayedRecentMatches[0];
   const rankingRows = buildRankingRows(visibleSeasonRows, rankingMetric).slice(0, 5);
   const topRankingValue = Math.max(...rankingRows.map((row) => row.rankValue), 1);
-  const selectedMatchPlayers = data.players
+  const selectedMatchPlayers = selectedMatch ? data.players
     .filter((player) => {
       const stat = selectedMatch.playerStats[player.id];
       return isInternalMatch(selectedMatch) ? Boolean(stat) : stat?.appearances?.some(Boolean);
@@ -214,8 +235,22 @@ function App() {
     .sort((a, b) => {
       if (!isInternalMatch(selectedMatch)) return 0;
       return selectedMatch.playerOrder.indexOf(a.id) - selectedMatch.playerOrder.indexOf(b.id);
-    });
-  const selectedMatchAnalysis = buildMatchAnalysis(selectedMatch, selectedMatchPlayers, matchAnalyses);
+    }) : [];
+  const selectedMatchAnalysis = selectedMatch ? buildMatchAnalysis(selectedMatch, selectedMatchPlayers, matchAnalyses) : null;
+
+  useEffect(() => {
+    window.localStorage.setItem(
+      SEASON_STORAGE_KEY,
+      serializeSeasonSelection(selectedSeason, currentSeason),
+    );
+  }, [currentSeason, selectedSeason]);
+
+  useEffect(() => {
+    setSelectedMatchId(allMatchesNewestFirst[0]?.id ?? '');
+    setSelectedRecentMatchId(displayedRecentMatches[0]?.id ?? '');
+    setSelectedPlayerId(null);
+    setActiveMatchTab('summary');
+  }, [selectedSeason]);
 
   function openMatchDetail(matchId) {
     setSelectedMatchId(matchId);
@@ -273,7 +308,7 @@ function App() {
         filter: (node) => !node.classList?.contains('no-export'),
       });
       const link = document.createElement('a');
-      link.download = `mad-fc-${selectedMatch.id}.png`;
+      link.download = `mad-fc-${selectedMatch?.id ?? selectedSeason}.png`;
       link.href = dataUrl;
       link.click();
     } finally {
@@ -299,7 +334,20 @@ function App() {
           </div>
 
           <div className="hero-actions">
-            <span className="season-badge">2026 SEASON</span>
+            <label className="season-selector">
+              <span>SEASON</span>
+              <select
+                aria-label="시즌 선택"
+                value={selectedSeason}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setSelectedSeason(value === ALL_SEASONS ? ALL_SEASONS : Number(value));
+                }}
+              >
+                {seasonOptions.map((year) => <option value={year} key={year}>{year} 시즌</option>)}
+                <option value={ALL_SEASONS}>전체 누적</option>
+              </select>
+            </label>
             <a className="internal-match-link no-export" href="/internal-match">스코어보드</a>
             <button className="download-button no-export" type="button" onClick={downloadImage} disabled={isDownloading}>
               {isDownloading ? '이미지 생성 중' : '이미지 다운로드'}
@@ -354,6 +402,7 @@ function App() {
                   </button>
                 );
               })}
+              {!displayedRecentMatches.length ? <p className="season-empty">아직 등록된 경기 기록이 없습니다.</p> : null}
             </div>
             <div className="mobile-recent-form">
               <div className="form-row">
@@ -406,12 +455,16 @@ function App() {
                 <em>{formatRankValue(row.rankValue, rankingMetric)}</em>
               </div>
             ))}
+            {!rankingRows.length ? <p className="season-empty">아직 등록된 득점 기록이 없습니다.</p> : null}
           </article>
         </section>
 
         <section className="report-section">
           <div className="season-total-head">
-            <SectionTitle eyebrow="Season Total" title="전체 누적 스탯" />
+            <SectionTitle
+              eyebrow="Season Total"
+              title={selectedSeason === ALL_SEASONS ? '전체 누적 스탯' : `${formatSeasonLabel(selectedSeason)} 누적 스탯`}
+            />
             <button className="stats-info-button no-export" type="button" onClick={() => setIsStatsInfoOpen(true)} aria-haspopup="dialog">ⓘ 통계 기준</button>
           </div>
           <div className="table-panel">
@@ -454,7 +507,7 @@ function App() {
             <label className="match-filter">
               <span>경기일정</span>
               <select
-                value={selectedMatch.id}
+                value={selectedMatch?.id ?? ''}
                 onChange={(event) => {
                   setSelectedMatchId(event.target.value);
                   setActiveMatchTab('summary');
@@ -468,6 +521,8 @@ function App() {
               </select>
             </label>
           </div>
+          {selectedMatch ? (
+            <>
           <div className="match-tabs no-export" role="tablist" aria-label="모바일 경기 상세 탭">
             <button type="button" className={activeMatchTab === 'summary' ? 'active' : ''} onClick={() => setActiveMatchTab('summary')}>
               경기 요약
@@ -560,9 +615,11 @@ function App() {
             active={activeMatchTab === 'reviews'}
             key={selectedMatch.id}
           />
+            </>
+          ) : <p className="season-empty match-empty">아직 등록된 경기 기록이 없습니다.</p>}
         </section>
 
-        <PlayerDetailModal detail={selectedPlayerDetail} onClose={() => setSelectedPlayerId(null)} />
+        <PlayerDetailModal detail={selectedPlayerDetail} seasonLabel={formatSeasonLabel(selectedSeason)} onClose={() => setSelectedPlayerId(null)} />
         {isStatsInfoOpen ? <StatsInfoModal onClose={() => setIsStatsInfoOpen(false)} /> : null}
       </main>
     </div>
@@ -881,7 +938,7 @@ function StatsInfoModal({ onClose }) {
   );
 }
 
-function PlayerDetailModal({ detail, onClose }) {
+function PlayerDetailModal({ detail, seasonLabel, onClose }) {
   if (!detail) return null;
 
   const { player, season, totalQuarters, matches } = detail;
@@ -903,7 +960,7 @@ function PlayerDetailModal({ detail, onClose }) {
               <h2>{player.name}</h2>
               {player.guest ? <span className="guest-badge">용병</span> : null}
             </div>
-            <span>2026 SEASON</span>
+            <span>{seasonLabel}</span>
           </div>
           <button className="modal-close" type="button" onClick={onClose} aria-label="선수 상세 닫기">×</button>
         </header>
@@ -937,6 +994,7 @@ function PlayerDetailModal({ detail, onClose }) {
               </div>
             </article>
           ))}
+          {!matches.length ? <p className="season-empty">해당 시즌의 경기 기록이 없습니다.</p> : null}
         </section>
       </article>
     </div>

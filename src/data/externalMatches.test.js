@@ -25,10 +25,10 @@ const expectedGeomeoseuStats = {
   고유순: { goals: 5, assists: 1, quarters: 5, plusMinus: 1, goalkeeperQuarters: 0, attendanceScore: 3 },
   곽찬웅: { goals: 6, assists: 1, quarters: 5, plusMinus: 4, goalkeeperQuarters: 0, attendanceScore: 0 },
   김장엽: { goals: 3, assists: 2, quarters: 5, plusMinus: 1, goalkeeperQuarters: 0, attendanceScore: 3 },
-  김태우: { goals: 2, assists: 1, quarters: 5, plusMinus: -3, goalkeeperQuarters: 0, attendanceScore: 0 },
+  김태우: { goals: 1, assists: 1, quarters: 5, plusMinus: -3, goalkeeperQuarters: 0, attendanceScore: 0 },
   박진규: { goals: 0, assists: 1, quarters: 6, plusMinus: 2, goalkeeperQuarters: 6, attendanceScore: 3 },
   유재홍: { goals: 3, assists: 2, quarters: 5, plusMinus: 1, goalkeeperQuarters: 2, attendanceScore: 3 },
-  이동섭: { goals: 0, assists: 2, quarters: 5, plusMinus: -6, goalkeeperQuarters: 0, attendanceScore: 3 },
+  이동섭: { goals: 1, assists: 2, quarters: 5, plusMinus: -6, goalkeeperQuarters: 0, attendanceScore: 3 },
   전창욱: { goals: 0, assists: 5, quarters: 4, plusMinus: 0, goalkeeperQuarters: 0, attendanceScore: 3 },
 };
 
@@ -213,6 +213,11 @@ test('2026-12-19 FC Geomeoseu match records and derived totals are internally co
   expect(match).toMatchObject({ date: '2026-12-19', venue: '마포', opponent: 'FC거머스', teamScore: 19, opponentScore: 19 });
   expect(match.quarters.map((quarter) => [quarter.for, quarter.against])).toEqual([
     [1, 6], [3, 2], [2, 1], [2, 0], [1, 5], [1, 1], [5, 3], [4, 1],
+  ]);
+  expect(match.quarters[2].events).toEqual([
+    { type: 'goal', scorer: '이동섭', assist: '전창욱' },
+    { type: 'goal', scorer: '김태우', assist: '이동섭' },
+    { type: 'against' },
   ]);
   expect(eventTotals).toEqual({ goals: 19, assists: 15, against: 19 });
   expect(events).toHaveLength(38);

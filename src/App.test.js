@@ -125,6 +125,23 @@ test('shows up to five official recent matches from newest to oldest', () => {
   ]);
 });
 
+test('shows the latest five results chronologically with result-specific colors', () => {
+  render(<App />);
+
+  const recentFormCard = screen.getByText('최근 흐름').closest('.metric-card');
+  const results = [...recentFormCard.querySelectorAll('.recent-form-result')];
+
+  expect(results.map((result) => result.textContent).join('')).toBe('승패승승무');
+  expect(results.map((result) => result.className)).toEqual([
+    expect.stringContaining('win'),
+    expect.stringContaining('loss'),
+    expect.stringContaining('win'),
+    expect.stringContaining('win'),
+    expect.stringContaining('draw'),
+  ]);
+  expect(within(recentFormCard).getByText('최근 5경기')).toBeInTheDocument();
+});
+
 test('offers the current season and all-time view from one common selector', () => {
   jest.useFakeTimers().setSystemTime(new Date('2026-12-06T03:00:00.000Z'));
   render(<App />);

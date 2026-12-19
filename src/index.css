@@ -472,6 +472,32 @@ select {
   color: var(--red);
 }
 
+.metric-card strong.recent-form-value {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+
+.metric-card .recent-form-result.win {
+  color: var(--green);
+}
+
+.metric-card .recent-form-result.draw {
+  color: #c0c7d2;
+}
+
+.metric-card .recent-form-result.loss {
+  color: var(--red);
+}
+
+@media (min-width: 1181px) and (max-width: 1300px) {
+  .metric-card strong.recent-form-value {
+    gap: 0.25em;
+    font-size: 1.55rem;
+  }
+}
+
 .insight-grid {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr 1fr;
@@ -1777,6 +1803,11 @@ tbody tr:hover {
   .metric-card strong {
     margin: 3px 0 4px;
     font-size: 1.45rem;
+  }
+
+  .metric-card strong.recent-form-value {
+    gap: 0.25em;
+    font-size: 1.3rem;
   }
 
   .insight-grid {

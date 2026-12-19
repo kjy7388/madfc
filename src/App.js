@@ -253,7 +253,7 @@ function App() {
   const visibleSeasonRows = includeGuests ? seasonRows : seasonRows.filter((row) => !row.guest);
   const summary = buildSummary(data);
   const winRate = summary.matches ? Math.round((summary.wins / summary.matches) * 100) : 0;
-  const recentResults = officialMatches.slice(-8).map(getResult);
+  const recentResults = [...displayedRecentMatches].reverse().map(getResult);
   const selectedRecentMatch = displayedRecentMatches.find((match) => match.id === selectedRecentMatchId) ?? displayedRecentMatches[0];
   const rankingRows = buildRankingRows(visibleSeasonRows, rankingMetric).slice(0, 5);
   const topRankingValue = Math.max(...rankingRows.map((row) => row.rankValue), 1);
@@ -389,7 +389,16 @@ function App() {
           <MetricCard icon="%" label="승률" value={`${winRate}%`} note={`${summary.wins}승 ${summary.draws}무 ${summary.losses}패`} tone="gold" />
           <MetricCard icon="G" label="총 득점" value={summary.goalsFor} note={`경기당 ${toFixed(summary.goalsFor / summary.matches)}골`} tone="blue" />
           <MetricCard icon="+/-" label="득실차" value={formatSigned(summary.goalDiff)} note={`${summary.goalsFor}득점 / ${summary.goalsAgainst}실점`} tone="green" />
-          <MetricCard icon="W" label="최근 흐름" value={recentResults.join('')} note={`최근 ${recentResults.length}경기`} tone="red" />
+          <MetricCard
+            icon="W"
+            label="최근 흐름"
+            value={recentResults.map((result, index) => (
+              <span className={`recent-form-result ${resultClass(result)}`} key={`${result}-${index}`}>{result}</span>
+            ))}
+            valueClassName="recent-form-value"
+            note={`최근 ${recentResults.length}경기`}
+            tone="red"
+          />
         </section>
 
         <section className="stats-filter-row" aria-label="용병 통계 필터">
@@ -656,13 +665,13 @@ function App() {
   );
 }
 
-function MetricCard({ icon, label, value, note, tone }) {
+function MetricCard({ icon, label, value, valueClassName = '', note, tone }) {
   return (
     <article className={`metric-card ${tone}`}>
       <span className="metric-icon">{icon}</span>
       <div>
         <p>{label}</p>
-        <strong>{value}</strong>
+        <strong className={valueClassName}>{value}</strong>
         <em>{note}</em>
       </div>
     </article>

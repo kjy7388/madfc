@@ -31,12 +31,12 @@ test('2026-10-31 internal match totals are derived correctly', () => {
 
 test('internal matches are excluded from official season summary', () => {
   expect(buildSummary(seasonData)).toEqual({
-    matches: 5,
-    goalsFor: 97,
-    goalsAgainst: 65,
+    matches: 6,
+    goalsFor: 116,
+    goalsAgainst: 84,
     goalDiff: 32,
     wins: 4,
-    draws: 0,
+    draws: 1,
     losses: 1,
   });
 });
@@ -63,13 +63,13 @@ test('internal attendance affects only member match and attendance totals', () =
   const rowsById = Object.fromEntries(rows.map((row) => [row.id, row]));
   const expectedMembers = {
     p1: { externalMatches: 4, matches: 5, externalAttendanceScore: 9, attendanceScore: 12 },
-    p3: { externalMatches: 5, matches: 6, externalAttendanceScore: 14, attendanceScore: 17 },
-    p4: { externalMatches: 5, matches: 6, externalAttendanceScore: 15, attendanceScore: 18 },
-    p6: { externalMatches: 3, matches: 4, externalAttendanceScore: 5, attendanceScore: 6 },
-    p7: { externalMatches: 2, matches: 3, externalAttendanceScore: 6, attendanceScore: 9 },
-    p9: { externalMatches: 0, matches: 1, externalAttendanceScore: 0, attendanceScore: 3 },
+    p3: { externalMatches: 6, matches: 7, externalAttendanceScore: 17, attendanceScore: 20 },
+    p4: { externalMatches: 6, matches: 7, externalAttendanceScore: 18, attendanceScore: 21 },
+    p6: { externalMatches: 4, matches: 5, externalAttendanceScore: 8, attendanceScore: 9 },
+    p7: { externalMatches: 3, matches: 4, externalAttendanceScore: 9, attendanceScore: 12 },
+    p9: { externalMatches: 1, matches: 2, externalAttendanceScore: 3, attendanceScore: 6 },
     p10: { externalMatches: 1, matches: 2, externalAttendanceScore: 3, attendanceScore: 6 },
-    p11: { externalMatches: 3, matches: 4, externalAttendanceScore: 5, attendanceScore: 6 },
+    p11: { externalMatches: 4, matches: 5, externalAttendanceScore: 8, attendanceScore: 9 },
   };
 
   Object.entries(expectedMembers).forEach(([playerId, expected]) => {
@@ -78,5 +78,5 @@ test('internal attendance affects only member match and attendance totals', () =
 
   expect(rowsById.p16).toMatchObject({ internalMatches: 0, goals: 5, assists: 2 });
   expect(rowsById.p12.internalMatches).toBe(0);
-  expect(rowsById.p4).toMatchObject({ goals: 13, assists: 6, points: 19, averageGoals: 2.6, averageAssists: 1.2, averagePoints: 3.8 });
+  expect(rowsById.p4).toMatchObject({ goals: 16, assists: 8, points: 24, averageGoals: 16 / 6, averageAssists: 8 / 6, averagePoints: 4 });
 });

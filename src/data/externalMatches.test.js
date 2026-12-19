@@ -21,6 +21,17 @@ const expectedGamsaStats = {
   황훈식: { goals: 9, assists: 6, quarters: 6, plusMinus: 16, goalkeeperQuarters: 1, attendanceScore: 0 },
 };
 
+const expectedGeomeoseuStats = {
+  고유순: { goals: 5, assists: 1, quarters: 5, plusMinus: 1, goalkeeperQuarters: 0, attendanceScore: 3 },
+  곽찬웅: { goals: 6, assists: 1, quarters: 5, plusMinus: 4, goalkeeperQuarters: 0, attendanceScore: 0 },
+  김장엽: { goals: 3, assists: 2, quarters: 5, plusMinus: 1, goalkeeperQuarters: 0, attendanceScore: 3 },
+  김태우: { goals: 2, assists: 1, quarters: 5, plusMinus: -3, goalkeeperQuarters: 0, attendanceScore: 0 },
+  박진규: { goals: 0, assists: 1, quarters: 6, plusMinus: 2, goalkeeperQuarters: 6, attendanceScore: 3 },
+  유재홍: { goals: 3, assists: 2, quarters: 5, plusMinus: 1, goalkeeperQuarters: 2, attendanceScore: 3 },
+  이동섭: { goals: 0, assists: 2, quarters: 5, plusMinus: -6, goalkeeperQuarters: 0, attendanceScore: 3 },
+  전창욱: { goals: 0, assists: 5, quarters: 4, plusMinus: 0, goalkeeperQuarters: 0, attendanceScore: 3 },
+};
+
 test('2026-11-07 Samil FC match records are internally consistent', () => {
   const match = seasonData.matches.find((item) => item.id === '20261107');
   const playerMap = Object.fromEntries(seasonData.players.map((player) => [player.id, player]));
@@ -65,18 +76,18 @@ test('2026-11-07 Samil FC match records are internally consistent', () => {
 
 test('new external match updates official summary and keeps guest filtering data separate', () => {
   expect(buildSummary(seasonData)).toEqual({
-    matches: 5,
-    goalsFor: 97,
-    goalsAgainst: 65,
+    matches: 6,
+    goalsFor: 116,
+    goalsAgainst: 84,
     goalDiff: 32,
     wins: 4,
-    draws: 0,
+    draws: 1,
     losses: 1,
   });
 
   const rows = buildSeasonStats(seasonData);
   const rowsByName = Object.fromEntries(rows.map((row) => [row.name, row]));
-  expect(rowsByName.곽찬웅).toMatchObject({ guest: true, matches: 1, attendanceScore: 0, goals: 7, assists: 2, points: 9 });
+  expect(rowsByName.곽찬웅).toMatchObject({ guest: true, matches: 2, attendanceScore: 0, goals: 13, assists: 3, points: 16 });
   expect(rowsByName.이명건).toMatchObject({ guest: true, matches: 1, attendanceScore: 0, goals: 2, assists: 2, points: 4 });
   expect(rowsByName.전대영).toMatchObject({ id: 'p8', guest: true });
   expect(seasonData.players.filter((player) => player.name === '전대영')).toHaveLength(1);
@@ -177,6 +188,95 @@ test('2026-12-04 match increments official and player cumulative records exactly
   const previousRows = Object.fromEntries(buildSeasonStats(previousData).map((row) => [row.name, row]));
   const currentRows = Object.fromEntries(buildSeasonStats(seasonData).map((row) => [row.name, row]));
   Object.entries(expectedGamsaStats).forEach(([name, expected]) => {
+    expect(currentRows[name].externalMatches - previousRows[name].externalMatches).toBe(1);
+    expect(currentRows[name].goals - previousRows[name].goals).toBe(expected.goals);
+    expect(currentRows[name].assists - previousRows[name].assists).toBe(expected.assists);
+    expect(currentRows[name].plusMinus - previousRows[name].plusMinus).toBe(expected.plusMinus);
+    expect(currentRows[name].externalAttendanceScore - previousRows[name].externalAttendanceScore).toBe(expected.attendanceScore);
+  });
+});
+
+test('2026-12-19 FC Geomeoseu match records and derived totals are internally consistent', () => {
+  const match = seasonData.matches.find((item) => item.id === '20261219');
+  const playerMap = Object.fromEntries(seasonData.players.map((player) => [player.id, player]));
+  const events = match.quarters.flatMap((quarter) => quarter.events);
+  const eventTotals = events.reduce(
+    (totals, event) => ({
+      goals: totals.goals + (event.type === 'goal' ? 1 : 0),
+      assists: totals.assists + (event.type === 'goal' && event.assist ? 1 : 0),
+      against: totals.against + (event.type === 'against' ? 1 : 0),
+    }),
+    { goals: 0, assists: 0, against: 0 },
+  );
+
+  expect(seasonData.matches.filter((item) => item.id === '20261219')).toHaveLength(1);
+  expect(match).toMatchObject({ date: '2026-12-19', venue: '마포', opponent: 'FC거머스', teamScore: 19, opponentScore: 19 });
+  expect(match.quarters.map((quarter) => [quarter.for, quarter.against])).toEqual([
+    [1, 6], [3, 2], [2, 1], [2, 0], [1, 5], [1, 1], [5, 3], [4, 1],
+  ]);
+  expect(eventTotals).toEqual({ goals: 19, assists: 15, against: 19 });
+  expect(events).toHaveLength(38);
+  expect(eventTotals.goals - eventTotals.assists).toBe(4);
+  expect(match.quarters.filter((quarter) => quarter.for > quarter.against)).toHaveLength(5);
+  expect(match.quarters.filter((quarter) => quarter.for === quarter.against)).toHaveLength(1);
+  expect(match.quarters.filter((quarter) => quarter.for < quarter.against)).toHaveLength(2);
+
+  let appearances = 0;
+  let goalkeeperAppearances = 0;
+  let plusMinusTotal = 0;
+  Object.entries(match.playerStats).forEach(([playerId, stat]) => {
+    const playerName = playerMap[playerId].name;
+    const expected = expectedGeomeoseuStats[playerName];
+    const plusMinus = match.quarters.reduce(
+      (total, quarter, index) => total + (stat.appearances[index] ? quarter.for - quarter.against : 0),
+      0,
+    );
+    const eventGoals = events.filter((event) => event.type === 'goal' && event.scorer === playerName).length;
+    const eventAssists = events.filter((event) => event.type === 'goal' && event.assist === playerName).length;
+    expect(stat).toMatchObject({ goals: expected.goals, assists: expected.assists, attendanceScore: expected.attendanceScore });
+    expect(stat.goals).toBe(eventGoals);
+    expect(stat.assists).toBe(eventAssists);
+    expect(stat.appearances).toEqual(match.quarters.map((quarter) => quarter.players.includes(playerName)));
+    expect(stat.goalkeeperAppearances).toEqual(match.quarters.map((quarter) => quarter.goalkeeper === playerName));
+    expect(stat.appearances.filter(Boolean)).toHaveLength(expected.quarters);
+    expect(stat.goalkeeperAppearances.filter(Boolean)).toHaveLength(expected.goalkeeperQuarters);
+    expect(plusMinus).toBe(expected.plusMinus);
+    appearances += stat.appearances.filter(Boolean).length;
+    goalkeeperAppearances += stat.goalkeeperAppearances.filter(Boolean).length;
+    plusMinusTotal += plusMinus;
+  });
+
+  expect(Object.values(match.playerStats).reduce((sum, stat) => sum + stat.goals + stat.assists, 0)).toBe(34);
+  expect(Object.values(match.playerStats).reduce((sum, stat) => sum + stat.attendanceScore, 0)).toBe(18);
+  expect(appearances).toBe(40);
+  expect(goalkeeperAppearances).toBe(8);
+  expect(appearances - goalkeeperAppearances).toBe(32);
+  expect(plusMinusTotal).toBe(0);
+  match.quarters.forEach((quarter) => {
+    expect(quarter.players).toHaveLength(5);
+    expect(quarter.players).toContain(quarter.goalkeeper);
+  });
+  expect(matchAnalyses[match.id].playerReviews).toHaveProperty('p19');
+  expect(matchAnalyses[match.id].nextMatchPlan.title).toBe('FC거머스와의 다음 경기 운영 방향');
+});
+
+test('2026-12-19 match increments official and player cumulative records exactly once', () => {
+  const previousData = { ...seasonData, matches: seasonData.matches.filter((match) => match.id !== '20261219') };
+  const previousSummary = buildSummary(previousData);
+  const currentSummary = buildSummary(seasonData);
+  expect(currentSummary).toEqual({
+    matches: previousSummary.matches + 1,
+    goalsFor: previousSummary.goalsFor + 19,
+    goalsAgainst: previousSummary.goalsAgainst + 19,
+    goalDiff: previousSummary.goalDiff,
+    wins: previousSummary.wins,
+    draws: previousSummary.draws + 1,
+    losses: previousSummary.losses,
+  });
+
+  const previousRows = Object.fromEntries(buildSeasonStats(previousData).map((row) => [row.name, row]));
+  const currentRows = Object.fromEntries(buildSeasonStats(seasonData).map((row) => [row.name, row]));
+  Object.entries(expectedGeomeoseuStats).forEach(([name, expected]) => {
     expect(currentRows[name].externalMatches - previousRows[name].externalMatches).toBe(1);
     expect(currentRows[name].goals - previousRows[name].goals).toBe(expected.goals);
     expect(currentRows[name].assists - previousRows[name].assists).toBe(expected.assists);

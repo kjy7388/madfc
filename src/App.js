@@ -39,6 +39,7 @@ export const seasonData = {
     { id: 'p16', name: '정연규', position: 'MF', guest: true },
     { id: 'p17', name: '곽찬웅', position: 'FW', guest: true },
     { id: 'p18', name: '이명건', position: 'MF', guest: true },
+    { id: 'p19', name: '김태우', position: 'FW', guest: true },
   ],
   matches: [
     {
@@ -150,6 +151,35 @@ export const seasonData = {
         p8: { attendanceScore: 0, goals: 0, assists: 2, appearances: [false, true, true, false, true, true, true, true], goalkeeperAppearances: [false, false, false, false, false, true, false, true] },
         p6: { attendanceScore: 3, goals: 1, assists: 4, appearances: [true, false, true, true, true, true, false, true], goalkeeperAppearances: [false, false, false, true, false, false, false, false] },
         p10: { attendanceScore: 3, goals: 6, assists: 2, appearances: [true, true, false, true, true, false, true, true], goalkeeperAppearances: [false, true, false, false, false, false, false, false] },
+      },
+    },
+    {
+      id: '20261219',
+      matchType: 'external',
+      date: '2026-12-19',
+      venue: '마포',
+      opponent: 'FC거머스',
+      teamScore: 19,
+      opponentScore: 19,
+      quarters: [
+        { label: '1쿼터', cumulativeScore: '1:6', players: ['고유순', '김장엽', '이동섭', '유재홍', '김태우'], goalkeeper: '유재홍', for: 1, against: 6, events: [{ type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'goal', scorer: '김장엽', assist: '이동섭' }] },
+        { label: '2쿼터', cumulativeScore: '4:8', players: ['고유순', '전창욱', '박진규', '유재홍', '곽찬웅'], goalkeeper: '박진규', for: 3, against: 2, events: [{ type: 'against' }, { type: 'against' }, { type: 'goal', scorer: '고유순' }, { type: 'goal', scorer: '곽찬웅', assist: '고유순' }, { type: 'goal', scorer: '유재홍', assist: '전창욱' }] },
+        { label: '3쿼터', cumulativeScore: '6:9', players: ['김장엽', '전창욱', '박진규', '이동섭', '김태우'], goalkeeper: '박진규', for: 2, against: 1, events: [{ type: 'goal', scorer: '김태우', assist: '전창욱' }, { type: 'goal', scorer: '김태우', assist: '이동섭' }, { type: 'against' }] },
+        { label: '4쿼터', cumulativeScore: '8:9', players: ['고유순', '김장엽', '박진규', '유재홍', '곽찬웅'], goalkeeper: '박진규', for: 2, against: 0, events: [{ type: 'goal', scorer: '곽찬웅', assist: '김장엽' }, { type: 'goal', scorer: '김장엽', assist: '유재홍' }] },
+        { label: '5쿼터', cumulativeScore: '9:14', players: ['이동섭', '전창욱', '박진규', '곽찬웅', '김태우'], goalkeeper: '박진규', for: 1, against: 5, events: [{ type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'against' }, { type: 'goal', scorer: '고유순', assist: '전창욱' }] },
+        { label: '6쿼터', cumulativeScore: '10:15', players: ['고유순', '김장엽', '박진규', '이동섭', '유재홍'], goalkeeper: '박진규', for: 1, against: 1, events: [{ type: 'against' }, { type: 'goal', scorer: '김장엽', assist: '유재홍' }] },
+        { label: '7쿼터', cumulativeScore: '15:18', players: ['이동섭', '전창욱', '박진규', '곽찬웅', '김태우'], goalkeeper: '박진규', for: 5, against: 3, events: [{ type: 'against' }, { type: 'goal', scorer: '유재홍', assist: '전창욱' }, { type: 'against' }, { type: 'goal', scorer: '곽찬웅' }, { type: 'goal', scorer: '유재홍', assist: '박진규' }, { type: 'goal', scorer: '곽찬웅' }, { type: 'goal', scorer: '고유순', assist: '전창욱' }, { type: 'against' }] },
+        { label: '8쿼터', cumulativeScore: '19:19', players: ['고유순', '김장엽', '유재홍', '곽찬웅', '김태우'], goalkeeper: '유재홍', for: 4, against: 1, events: [{ type: 'goal', scorer: '고유순', assist: '김태우' }, { type: 'against' }, { type: 'goal', scorer: '고유순', assist: '곽찬웅' }, { type: 'goal', scorer: '곽찬웅' }, { type: 'goal', scorer: '곽찬웅', assist: '김장엽' }] },
+      ],
+      playerStats: {
+        p3: { attendanceScore: 3, goals: 5, assists: 1, appearances: [true, true, false, true, false, true, false, true], goalkeeperAppearances: [false, false, false, false, false, false, false, false] },
+        p17: { attendanceScore: 0, goals: 6, assists: 1, appearances: [false, true, false, true, true, false, true, true], goalkeeperAppearances: [false, false, false, false, false, false, false, false] },
+        p4: { attendanceScore: 3, goals: 3, assists: 2, appearances: [true, false, true, true, false, true, false, true], goalkeeperAppearances: [false, false, false, false, false, false, false, false] },
+        p19: { attendanceScore: 0, goals: 2, assists: 1, appearances: [true, false, true, false, true, false, true, true], goalkeeperAppearances: [false, false, false, false, false, false, false, false] },
+        p7: { attendanceScore: 3, goals: 0, assists: 1, appearances: [false, true, true, true, true, true, true, false], goalkeeperAppearances: [false, true, true, true, true, true, true, false] },
+        p11: { attendanceScore: 3, goals: 3, assists: 2, appearances: [true, true, false, true, false, true, false, true], goalkeeperAppearances: [true, false, false, false, false, false, false, true] },
+        p9: { attendanceScore: 3, goals: 0, assists: 2, appearances: [true, false, true, false, true, true, true, false], goalkeeperAppearances: [false, false, false, false, false, false, false, false] },
+        p6: { attendanceScore: 3, goals: 0, assists: 5, appearances: [false, true, true, false, true, false, true, false], goalkeeperAppearances: [false, false, false, false, false, false, false, false] },
       },
     },
     {

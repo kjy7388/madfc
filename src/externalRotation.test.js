@@ -157,6 +157,43 @@ test('uses the viewed quarter for availability without changing the current-incl
   expect(viewingCurrent.goalkeeperUnexperienced).toBe(0);
 });
 
+test('excludes an available dedicated goalkeeper only from operational guidance', () => {
+  const secondPlayer = { id: 'p2', name: 'second player' };
+  const thirdPlayer = { id: 'p3', name: 'third player' };
+  const result = buildExternalRotation({
+    players: [player, secondPlayer, thirdPlayer],
+    attendance: { p1: 'present', p2: 'present', p3: 'present' },
+    quarters: [
+      { lineup: { p1: true, p2: true, p3: false }, goalkeeperId: 'p1', unavailablePlayerIds: [] },
+      { lineup: { p1: true, p2: true, p3: false }, goalkeeperId: 'p1', unavailablePlayerIds: [] },
+    ],
+    progress: { completedThrough: 1, activeQuarter: null },
+    displayQuarterIndex: 1,
+    dedicatedGoalkeeperId: 'p1',
+  });
+
+  expect(result.dedicatedGoalkeeperApplied).toBe(true);
+  expect(result.averageAppearances).toBe(4 / 3);
+  expect(result.recommendations.goalkeeper).toEqual([]);
+  expect(result.recommendations.rest.map((row) => row.player.id)).not.toContain('p1');
+  expect(result.recommendations.caution.map((row) => row.player.id)).not.toContain('p1');
+  expect(result.recommendations.play.map((row) => row.player.id)).not.toContain('p1');
+
+  const fallback = buildExternalRotation({
+    players: [player, secondPlayer, thirdPlayer],
+    attendance: { p1: 'present', p2: 'present', p3: 'present' },
+    quarters: [
+      { lineup: { p1: true, p2: true, p3: false }, goalkeeperId: 'p1', unavailablePlayerIds: [] },
+      { lineup: { p1: false, p2: true, p3: true }, goalkeeperId: 'p2', unavailablePlayerIds: ['p1'] },
+    ],
+    progress: { completedThrough: 1, activeQuarter: null },
+    displayQuarterIndex: 1,
+    dedicatedGoalkeeperId: 'p1',
+  });
+  expect(fallback.dedicatedGoalkeeperApplied).toBe(false);
+  expect(fallback.recommendations.goalkeeper.map((row) => row.player.id)).toContain('p3');
+});
+
 test('describes completed and expected rotation scopes without changing progress', () => {
   const progress = { completedThrough: 2, activeQuarter: 3 };
   expect(rotationBasisLabel(progress)).toBe('3Q 종료 기준 · 4Q 준비');

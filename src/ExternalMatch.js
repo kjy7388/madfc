@@ -73,6 +73,7 @@ export function createInitialExternalMatch() {
     timer: normalizeMatchTimer(null, DEFAULT_QUARTERS),
     rotationProgress: { completedThrough: -1, activeQuarter: null },
     rotationAutomation: { teamSize: null, formatMessage: '', assignments: {} },
+    dedicatedGoalkeeperId: null,
   };
 }
 
@@ -100,6 +101,9 @@ function loadSavedExternalMatch() {
   try {
     const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
     if (saved?.version === 1 && Array.isArray(saved.quarters) && Array.isArray(saved.events)) {
+      const dedicatedGoalkeeperId = saved.dedicatedGoalkeeperId && isAttending(saved.attendance?.[saved.dedicatedGoalkeeperId])
+        ? String(saved.dedicatedGoalkeeperId)
+        : null;
       return {
         ...createInitialExternalMatch(),
         ...saved,
@@ -116,6 +120,7 @@ function loadSavedExternalMatch() {
         timer: normalizeMatchTimer(saved.timer, saved.quarterCount || saved.quarters.length),
         rotationProgress: normalizeRotationProgress(saved),
         rotationAutomation: normalizeRotationAutomation(saved),
+        dedicatedGoalkeeperId,
       };
     }
   } catch (error) {
@@ -329,6 +334,9 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
   const rotationPlayers = useMemo(() => sortScoreboardPlayers(allPlayers), [allPlayers]);
   const playerMap = useMemo(() => Object.fromEntries(allPlayers.map((player) => [player.id, player])), [allPlayers]);
   const attendingIds = allPlayers.filter((player) => isAttending(match.attendance[player.id])).map((player) => player.id);
+  const dedicatedGoalkeeperId = attendingIds.includes(match.dedicatedGoalkeeperId)
+    ? match.dedicatedGoalkeeperId
+    : null;
   const activeQuarter = match.quarters[match.currentQuarter];
   const activePlayerIds = [...new Set([...Object.keys(activeQuarter?.lineup || {}), ...attendingIds])]
     .sort((firstId, secondId) => compareScoreboardPlayers(
@@ -351,6 +359,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
     progress: rotationProgress,
     includeCurrent: rotationScope === 'current',
     displayQuarterIndex: match.currentQuarter,
+    dedicatedGoalkeeperId,
   });
 
   useEffect(() => {
@@ -398,7 +407,20 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
   }
 
   function updateAttendance(playerId, status) {
-    setMatch((current) => ({ ...current, attendance: { ...current.attendance, [playerId]: status } }));
+    setMatch((current) => ({
+      ...current,
+      attendance: { ...current.attendance, [playerId]: status },
+      dedicatedGoalkeeperId: current.dedicatedGoalkeeperId === playerId && !isAttending(status)
+        ? null
+        : current.dedicatedGoalkeeperId,
+    }));
+  }
+
+  function changeDedicatedGoalkeeper(playerId) {
+    setMatch((current) => ({
+      ...current,
+      dedicatedGoalkeeperId: playerId && isAttending(current.attendance[playerId]) ? playerId : null,
+    }));
   }
 
   function addTemporaryPlayer(event) {
@@ -516,6 +538,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
           completedQuarters: quarters.slice(0, nextQuarter),
           targetQuarter: nextQuarter,
           unavailablePlayerIds: targetQuarter.unavailablePlayerIds,
+          dedicatedGoalkeeperId: current.dedicatedGoalkeeperId,
         });
         if (recommendation.valid) {
           const lineup = recommendationToLineup(recommendation, attendees);
@@ -538,6 +561,7 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
             reasons: recommendation.reasons,
             messages: recommendation.messages,
             initialLineup: lineup,
+            dedicatedGoalkeeperApplied: recommendation.dedicatedGoalkeeperApplied,
           };
         } else {
           assignments[nextQuarter] = { status: 'unavailable', message: recommendation.messages[0] };
@@ -862,6 +886,9 @@ export default function ExternalMatch({ players, modeSwitcher = null }) {
               automation={normalizeRotationAutomation(match)}
               autoRotationEnabled={autoRotationEnabled}
               onAutoRotationChange={setAutoRotationEnabled}
+              dedicatedGoalkeeperId={dedicatedGoalkeeperId}
+              dedicatedGoalkeeperOptions={rotationPlayers.filter((player) => attendingIds.includes(player.id))}
+              onDedicatedGoalkeeperChange={changeDedicatedGoalkeeper}
             />
           )}
 
@@ -922,7 +949,7 @@ function RotationStatusEditor({ player, status, onChange }) {
   );
 }
 
-function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, includeCurrent, onScopeChange, onStatusChange, playerMap, quarters, automation, autoRotationEnabled, onAutoRotationChange }) {
+function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, includeCurrent, onScopeChange, onStatusChange, playerMap, quarters, automation, autoRotationEnabled, onAutoRotationChange, dedicatedGoalkeeperId, dedicatedGoalkeeperOptions, onDedicatedGoalkeeperChange }) {
   const quarterIndexes = Array.from({ length: quarterCount }, (_, index) => index);
   const activeIndex = progress.activeQuarter;
   const activeLineup = Number.isInteger(activeIndex) ? quarters[activeIndex]?.lineup || {} : {};
@@ -985,6 +1012,13 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, i
             <input type="checkbox" checked={autoRotationEnabled} onChange={(event) => onAutoRotationChange(event.target.checked)} />
             <span>자동 로테이션 {autoRotationEnabled ? 'ON' : 'OFF'}</span>
           </label>
+          <label className="dedicated-goalkeeper-select">
+            <span>전담 GK</span>
+            <select aria-label="전담 GK" value={dedicatedGoalkeeperId || ''} onChange={(event) => onDedicatedGoalkeeperChange(event.target.value)}>
+              <option value="">없음 (기존 로테이션)</option>
+              {dedicatedGoalkeeperOptions.map((player) => <option value={player.id} key={player.id}>{player.name}</option>)}
+            </select>
+          </label>
           <div className="rotation-scope-toggle" aria-label="로테이션 집계 기준">
             <button type="button" className={!includeCurrent ? 'active' : ''} aria-pressed={!includeCurrent} onClick={() => onScopeChange(false)}>이전 Q까지</button>
             <button type="button" className={includeCurrent ? 'active' : ''} aria-pressed={includeCurrent} onClick={() => onScopeChange(true)} disabled={!Number.isInteger(activeIndex)}>현재 Q 포함</button>
@@ -998,7 +1032,9 @@ function RotationDashboard({ rotation, progress, currentQuarter, quarterCount, i
       <div className="rotation-summary">
         <p><span>현재 참석</span><b>{rotation.currentAttendingCount}명</b>{rotation.currentUnavailableCount > 0 ? <small>전체 {rotation.attendingCount}명 · 불참 {rotation.currentUnavailableCount}명</small> : null}</p>
         <p><span>평균 출전</span><b>{rotation.averageAppearances.toFixed(1)}Q</b></p>
-        <p><span>GK 미경험</span><b>{rotation.goalkeeperUnexperienced}명</b></p>
+        {rotation.dedicatedGoalkeeperApplied
+          ? <p><span>전담 GK</span><b>{playerMap[dedicatedGoalkeeperId]?.name}</b></p>
+          : <p><span>GK 미경험</span><b>{rotation.goalkeeperUnexperienced}명</b></p>}
       </div>
 
       {!rotation.rows.length ? <p className="internal-empty">현재 참석자로 등록된 선수가 없습니다.</p> : (

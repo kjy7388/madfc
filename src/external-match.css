@@ -272,6 +272,31 @@
   accent-color: var(--blue);
 }
 
+.dedicated-goalkeeper-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #b9c8de;
+  font-size: 0.65rem;
+  font-weight: 900;
+}
+
+.rotation-head .dedicated-goalkeeper-select span {
+  color: #b9c8de;
+  letter-spacing: 0;
+}
+
+.dedicated-goalkeeper-select select {
+  min-width: 150px;
+  min-height: 28px;
+  padding: 0 25px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0e1625;
+  color: #dce5f3;
+  font: inherit;
+}
+
 .rotation-scope-toggle {
   display: grid;
   grid-template-columns: repeat(2, auto);
@@ -916,6 +941,9 @@ button.rotation-status {
   .external-event-modal { border-radius: 16px 16px 12px 12px; }
   .external-workspace-tabs button { min-height: 40px; }
   .rotation-head { align-items: start; }
+  .rotation-scope-panel { width: min(100%, 270px); }
+  .dedicated-goalkeeper-select { width: 100%; justify-content: space-between; }
+  .dedicated-goalkeeper-select select { min-width: 0; max-width: 190px; }
   .rotation-scope-panel > strong { white-space: normal; text-align: right; }
   .rotation-summary { gap: 4px; }
   .rotation-summary p { display: grid; gap: 1px; min-height: 42px; text-align: center; }

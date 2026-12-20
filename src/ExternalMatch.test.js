@@ -488,6 +488,64 @@ describe('automatic external rotation workflow', () => {
     expect(screen.getByText('2Q 자동 로테이션 배정 사유')).toBeInTheDocument();
   });
 
+  test('stores a dedicated goalkeeper without overwriting the current lineup and restores it after reload', async () => {
+    storePlayingMatch();
+    const firstRender = render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(document.querySelectorAll('.external-workspace-tabs button')[1]);
+    fireEvent.change(document.querySelector('.dedicated-goalkeeper-select select'), { target: { value: 'r5' } });
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.dedicatedGoalkeeperId).toBe('r5');
+      expect(saved.quarters[0].goalkeeperId).toBe('r6');
+    });
+
+    fireEvent.click(document.querySelector('.external-quarter-actions .internal-primary'));
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.quarters[1].goalkeeperId).toBe('r5');
+      expect(saved.rotationAutomation.assignments[1].dedicatedGoalkeeperApplied).toBe(true);
+      expect(saved.rotationAutomation.assignments[1].reasons.r5.reason).toBe('전담 GK 지정');
+    });
+
+    firstRender.unmount();
+    render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(document.querySelectorAll('.external-workspace-tabs button')[1]);
+    expect(document.querySelector('.dedicated-goalkeeper-select select')).toHaveValue('r5');
+  });
+
+  test('falls back while the dedicated goalkeeper is unavailable and restores them on the next available quarter', async () => {
+    storePlayingMatch();
+    const savedMatch = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+    savedMatch.dedicatedGoalkeeperId = 'r5';
+    savedMatch.quarters[0].unavailablePlayerIds = ['r5'];
+    savedMatch.quarters[0].lineup.r5 = false;
+    window.localStorage.setItem(EXTERNAL_STORAGE_KEY, JSON.stringify(savedMatch));
+    const firstRender = render(<ExternalMatch players={rotationPlayers} />);
+
+    fireEvent.click(document.querySelector('.external-quarter-actions .internal-primary'));
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.dedicatedGoalkeeperId).toBe('r5');
+      expect(saved.quarters[1].unavailablePlayerIds).toEqual(['r5']);
+      expect(saved.quarters[1].goalkeeperId).not.toBe('r5');
+      expect(saved.rotationAutomation.assignments[1].dedicatedGoalkeeperApplied).toBe(false);
+    });
+
+    firstRender.unmount();
+    const availableMatch = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+    availableMatch.quarters[1].unavailablePlayerIds = [];
+    window.localStorage.setItem(EXTERNAL_STORAGE_KEY, JSON.stringify(availableMatch));
+    render(<ExternalMatch players={rotationPlayers} />);
+    fireEvent.click(document.querySelector('.external-quarter-actions .internal-primary'));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(EXTERNAL_STORAGE_KEY));
+      expect(saved.quarters[2].goalkeeperId).toBe('r5');
+      expect(saved.rotationAutomation.assignments[2].dedicatedGoalkeeperApplied).toBe(true);
+    });
+  });
+
   test('shows the extended appearance rest reason after applying the real five-quarter case', async () => {
     const match = createInitialExternalMatch();
     const completedQuarter = (fieldIds, goalkeeperId, index) => ({

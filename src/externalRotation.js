@@ -77,6 +77,7 @@ export function buildExternalRotation({
   progress,
   includeCurrent = false,
   displayQuarterIndex = progress?.activeQuarter,
+  dedicatedGoalkeeperId = null,
 }) {
   const attendingPlayers = players.filter((player) =>
     ['present', 'changed', 'late'].includes(attendance?.[player.id])
@@ -128,6 +129,17 @@ export function buildExternalRotation({
   const totalAppearances = rows.reduce((sum, row) => sum + row.appearances, 0);
   const averageAppearances = rows.length ? totalAppearances / rows.length : 0;
   const currentlyAvailableRows = rows.filter((row) => row.currentlyAvailable);
+  const normalizedDedicatedGoalkeeperId = dedicatedGoalkeeperId ? String(dedicatedGoalkeeperId) : null;
+  const dedicatedGoalkeeperApplied = Boolean(
+    normalizedDedicatedGoalkeeperId &&
+    currentlyAvailableRows.some((row) => String(row.player.id) === normalizedDedicatedGoalkeeperId)
+  );
+  const recommendationRows = dedicatedGoalkeeperApplied
+    ? rows.filter((row) => String(row.player.id) !== normalizedDedicatedGoalkeeperId)
+    : rows;
+  const currentlyAvailableRecommendationRows = recommendationRows.filter((row) => row.currentlyAvailable);
+  const recommendationAppearances = recommendationRows.reduce((sum, row) => sum + row.appearances, 0);
+  const recommendationAverage = recommendationRows.length ? recommendationAppearances / recommendationRows.length : 0;
 
   const hasActualQuarters = actualQuarterIndexes.length > 0;
   return {
@@ -136,18 +148,21 @@ export function buildExternalRotation({
     currentAttendingCount: currentlyAvailableRows.length,
     currentUnavailableCount: rows.length - currentlyAvailableRows.length,
     averageAppearances,
+    dedicatedGoalkeeperApplied,
     goalkeeperUnexperienced: hasActualQuarters
       ? currentlyAvailableRows.filter((row) => row.goalkeeper === 0).length
       : 0,
     actualQuarterIndexes,
     recommendations: {
-      rest: hasActualQuarters ? rows.filter((row) => row.consecutiveField >= 4) : [],
-      caution: hasActualQuarters ? rows.filter((row) => row.consecutiveField === 3) : [],
-      play: hasActualQuarters ? currentlyAvailableRows.filter((row) =>
+      rest: hasActualQuarters ? recommendationRows.filter((row) => row.consecutiveField >= 4) : [],
+      caution: hasActualQuarters ? recommendationRows.filter((row) => row.consecutiveField === 3) : [],
+      play: hasActualQuarters ? currentlyAvailableRecommendationRows.filter((row) =>
         row.consecutiveField < 3 &&
-        (row.consecutiveRest >= 2 || (averageAppearances >= 1 && row.appearances <= averageAppearances - 1))
+        (row.consecutiveRest >= 2 || (recommendationAverage >= 1 && row.appearances <= recommendationAverage - 1))
       ) : [],
-      goalkeeper: hasActualQuarters ? currentlyAvailableRows.filter((row) => row.goalkeeper === 0) : [],
+      goalkeeper: hasActualQuarters && !dedicatedGoalkeeperApplied
+        ? currentlyAvailableRows.filter((row) => row.goalkeeper === 0)
+        : [],
     },
   };
 }

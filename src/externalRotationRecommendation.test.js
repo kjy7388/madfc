@@ -25,6 +25,16 @@ function roleOf(item, playerId) {
   return item.lineup[playerId] ? ROTATION_ROLE.FIELD : ROTATION_ROLE.REST;
 }
 
+function maximumRoleStreak(history, includedRoles) {
+  let maximum = 0;
+  let current = 0;
+  history.forEach((role) => {
+    current = includedRoles.includes(role) ? current + 1 : 0;
+    maximum = Math.max(maximum, current);
+  });
+  return maximum;
+}
+
 function simulate(teamSize, playerCount, firstShift = 0) {
   const players = ids(playerCount);
   const starters = Array.from({ length: teamSize }, (_, index) => players[(index + firstShift) % playerCount]);
@@ -52,7 +62,193 @@ function simulate(teamSize, playerCount, firstShift = 0) {
   return { players, completed, stats: buildRotationPlayerStats(players, completed) };
 }
 
+function simulateDedicatedGoalkeeper(teamSize, playerCount) {
+  const players = ids(playerCount);
+  const dedicatedGoalkeeperId = players[0];
+  const fieldIds = players.slice(1, teamSize);
+  const completed = [quarter(fieldIds, dedicatedGoalkeeperId)];
+
+  for (let targetQuarter = 1; targetQuarter < 8; targetQuarter += 1) {
+    const recommendation = recommendExternalRotation({
+      attendingIds: players,
+      teamSize,
+      completedQuarters: completed,
+      targetQuarter,
+      dedicatedGoalkeeperId,
+    });
+    expect(recommendation).toMatchObject({
+      valid: true,
+      goalkeeperId: dedicatedGoalkeeperId,
+      dedicatedGoalkeeperApplied: true,
+    });
+    expect(recommendation.fieldIds).toHaveLength(teamSize - 1);
+    expect(recommendation.fieldIds).not.toContain(dedicatedGoalkeeperId);
+    completed.push(quarter(recommendation.fieldIds, recommendation.goalkeeperId));
+  }
+
+  return { players, dedicatedGoalkeeperId, completed, stats: buildRotationPlayerStats(players, completed) };
+}
+
 describe('external automatic rotation recommendation', () => {
+  test('keeps the existing recommendation unchanged when no dedicated goalkeeper is selected', () => {
+    const input = {
+      attendingIds: ids(8),
+      teamSize: 6,
+      completedQuarters: [quarter(['p1', 'p2', 'p3', 'p4', 'p5'], 'p6')],
+      targetQuarter: 1,
+    };
+
+    expect(recommendExternalRotation({ ...input, dedicatedGoalkeeperId: null }))
+      .toEqual(recommendExternalRotation(input));
+  });
+
+  test.each([
+    [5, 7, [5, 5, 5, 5, 6, 6]],
+    [6, 8, [5, 5, 6, 6, 6, 6, 6]],
+  ])('keeps a dedicated goalkeeper fixed and balances %p-a-side field duty', (teamSize, playerCount, expectedFieldCounts) => {
+    const { dedicatedGoalkeeperId, completed, stats } = simulateDedicatedGoalkeeper(teamSize, playerCount);
+    const goalkeeper = stats.find((stat) => stat.playerId === dedicatedGoalkeeperId);
+    const fieldPlayers = stats.filter((stat) => stat.playerId !== dedicatedGoalkeeperId);
+
+    expect(goalkeeper).toMatchObject({ fieldCount: 0, goalkeeperCount: 8, restCount: 0 });
+    expect(fieldPlayers.map((stat) => stat.fieldCount).sort((a, b) => a - b)).toEqual(expectedFieldCounts);
+    expect(fieldPlayers.reduce((sum, stat) => sum + stat.fieldCount, 0)).toBe((teamSize - 1) * 8);
+    fieldPlayers.forEach((stat) => {
+      expect(stat.history.join('')).not.toContain(`${ROTATION_ROLE.REST}${ROTATION_ROLE.REST}`);
+    });
+    completed.slice(1).forEach((item, index) => {
+      const previous = completed[index];
+      fieldPlayers
+        .filter((stat) => roleOf(previous, stat.playerId) === ROTATION_ROLE.REST)
+        .forEach((stat) => expect(roleOf(item, stat.playerId)).toBe(ROTATION_ROLE.FIELD));
+    });
+  });
+
+  test.each([
+    [5, 5], [5, 6], [5, 7], [5, 8], [5, 9], [5, 10], [5, 11],
+    [6, 6], [6, 7], [6, 8], [6, 9], [6, 10], [6, 11], [6, 12],
+  ])('keeps dedicated-goalkeeper lineups valid for %p-a-side with %p attendees', (teamSize, playerCount) => {
+    const { dedicatedGoalkeeperId, completed } = simulateDedicatedGoalkeeper(teamSize, playerCount);
+    completed.forEach((item) => {
+      expect(item.goalkeeperId).toBe(dedicatedGoalkeeperId);
+      expect(Object.values(item.lineup).filter(Boolean)).toHaveLength(teamSize);
+      expect(roleOf(item, dedicatedGoalkeeperId)).toBe(ROTATION_ROLE.GOALKEEPER);
+    });
+  });
+
+  test('falls back to normal goalkeeper rotation while the dedicated goalkeeper is unavailable', () => {
+    const result = recommendExternalRotation({
+      attendingIds: ids(8),
+      teamSize: 6,
+      completedQuarters: [quarter(['p2', 'p3', 'p4', 'p5', 'p6'], 'p1')],
+      targetQuarter: 1,
+      unavailablePlayerIds: ['p1'],
+      dedicatedGoalkeeperId: 'p1',
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.dedicatedGoalkeeperApplied).toBe(false);
+    expect(result.goalkeeperId).not.toBe('p1');
+    expect([...result.fieldIds, result.goalkeeperId, ...result.restIds]).not.toContain('p1');
+  });
+
+  test('returns to the dedicated goalkeeper after a one-quarter manual goalkeeper override', () => {
+    const result = recommendExternalRotation({
+      attendingIds: ids(7),
+      teamSize: 5,
+      completedQuarters: [
+        quarter(['p2', 'p3', 'p4', 'p5'], 'p1'),
+        quarter(['p1', 'p3', 'p6', 'p7'], 'p2'),
+      ],
+      targetQuarter: 2,
+      dedicatedGoalkeeperId: 'p1',
+    });
+
+    expect(result.goalkeeperId).toBe('p1');
+    expect(result.reasons.p1).toEqual({ role: ROTATION_ROLE.GOALKEEPER, reason: '전담 GK 지정' });
+  });
+
+  test.each([
+    [
+      'field-field-goalkeeper',
+      [
+        quarter(['p1', 'p2', 'p3', 'p4'], 'p5'),
+        quarter(['p1', 'p5', 'p6', 'p7'], 'p2'),
+        quarter(['p3', 'p4', 'p6', 'p7'], 'p1'),
+      ],
+    ],
+    [
+      'field-goalkeeper-field',
+      [
+        quarter(['p1', 'p2', 'p3', 'p4'], 'p5'),
+        quarter(['p2', 'p5', 'p6', 'p7'], 'p1'),
+        quarter(['p1', 'p3', 'p4', 'p6'], 'p7'),
+      ],
+    ],
+    [
+      'goalkeeper-field-field',
+      [
+        quarter(['p2', 'p3', 'p4', 'p5'], 'p1'),
+        quarter(['p1', 'p5', 'p6', 'p7'], 'p2'),
+        quarter(['p1', 'p3', 'p4', 'p6'], 'p7'),
+      ],
+    ],
+    [
+      'field-field-field',
+      [
+        quarter(['p1', 'p2', 'p3', 'p4'], 'p5'),
+        quarter(['p1', 'p5', 'p6', 'p7'], 'p2'),
+        quarter(['p1', 'p3', 'p4', 'p6'], 'p7'),
+      ],
+    ],
+  ])('prioritizes rest after three consecutive appearances in a %s sequence', (label, completedQuarters) => {
+    const result = recommendExternalRotation({
+      attendingIds: ids(7),
+      teamSize: 5,
+      completedQuarters,
+      targetQuarter: 3,
+    });
+
+    expect(result.restIds).toContain('p1');
+    expect(result.reasons.p1).toEqual({
+      role: ROTATION_ROLE.REST,
+      reason: 'GK 포함 3Q 연속 출전을 고려한 우선 휴식',
+    });
+  });
+
+  test('rests a four-quarter appearance streak before a three-quarter streak when only one can rest', () => {
+    const completedQuarters = [
+      quarter(['p1', 'p3', 'p4', 'p5'], 'p6'),
+      quarter(['p1', 'p2', 'p5', 'p6'], 'p7'),
+      quarter(['p1', 'p2', 'p3', 'p4'], 'p7'),
+      quarter(['p1', 'p2', 'p5', 'p6'], 'p3'),
+    ];
+    const result = recommendExternalRotation({
+      attendingIds: ids(7),
+      teamSize: 5,
+      completedQuarters,
+      targetQuarter: 4,
+      unavailablePlayerIds: ['p7'],
+    });
+
+    expect(result.restIds).toEqual(['p1']);
+    expect(result.reasons.p1.reason).toBe('4Q 연속 전체 출전을 고려한 우선 휴식');
+  });
+
+  test.each([
+    ['normal 5-a-side with 7 attendees', () => simulate(5, 7), null],
+    ['normal 6-a-side with 8 attendees', () => simulate(6, 8), null],
+    ['dedicated goalkeeper 5-a-side with 7 attendees', () => simulateDedicatedGoalkeeper(5, 7), 'p1'],
+    ['dedicated goalkeeper 6-a-side with 8 attendees', () => simulateDedicatedGoalkeeper(6, 8), 'p1'],
+  ])('limits avoidable full-appearance streaks to three quarters in %s', (label, run, excludedPlayerId) => {
+    const { stats } = run();
+    stats
+      .filter((stat) => stat.playerId !== excludedPlayerId)
+      .forEach((stat) => {
+        expect(maximumRoleStreak(stat.history, [ROTATION_ROLE.FIELD, ROTATION_ROLE.GOALKEEPER])).toBeLessThanOrEqual(3);
+        expect(maximumRoleStreak(stat.history, [ROTATION_ROLE.REST])).toBeLessThanOrEqual(1);
+      });
+  });
   test.each([
     [5, 4],
     [6, 5],
